@@ -4,7 +4,7 @@ import { useState } from "react";
 
 const ACTIONS = {
   signIn: { path: "sign-in/social", body: { provider: "google", callbackURL: "/" }, label: "Continue with Google" },
-  signOut: { path: "sign-out", body: {}, label: "Sign out" },
+  signOut: { path: "sign-out", body: {}, label: "Sign Out" },
 };
 
 export function AuthButton({ action }: { action: keyof typeof ACTIONS }) {
@@ -33,13 +33,11 @@ export function AuthButton({ action }: { action: keyof typeof ACTIONS }) {
         type="button"
         onClick={run}
         disabled={state === "busy"}
-        className="rounded-lg bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-neutral-700 disabled:opacity-60 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+        className={action === "signIn" ? "btn btn-primary" : "btn"}
       >
         {label}
       </button>
-      <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">
-        {state === "failed" && "That didn't work. Wait a minute and try again."}
-      </p>
+      <p role="alert" className="mt-2 text-sm text-bad empty:hidden">{state === "failed" && "That didn’t work. Wait a minute and try again."}</p>
     </div>
   );
 }

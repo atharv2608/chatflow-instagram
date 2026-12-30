@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { and, count, desc, eq, gt, gte, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
-import { hasPhrase, hashBody, type MetaEvent, normalize } from "./meta";
+import { hashBody, type MetaEvent } from "./meta";
 import * as schema from "./schema";
 import { automations, automationVersions, messages, runs, settings } from "./schema";
+import { hasPhrase, normalize } from "./text";
 import { confirm } from "./worker";
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -20,6 +21,7 @@ const liveAutomations = async (db: Db) =>
         id: automations.id,
         versionId: automationVersions.id,
         mediaId: automations.mediaId,
+        anyComment: automations.anyComment,
         keywords: automations.keywords,
         excluded: automations.excluded,
         dmKeyword: automations.dmKeyword,
@@ -36,11 +38,11 @@ type Automation = Awaited<ReturnType<typeof liveAutomations>>[number];
 export function matchComment(live: Automation[], mediaIds: string[], text: string) {
   const words = normalize(text);
   const candidates = live.filter(
-    (a) => (a.mediaId === null || mediaIds.includes(a.mediaId)) && !a.excluded.some((k) => hasPhrase(words, k)),
+    (a) => (a.mediaId === null || (a.mediaId !== "" && mediaIds.includes(a.mediaId))) && !a.excluded.some((k) => hasPhrase(words, k)),
   );
-  const rank = (a: Automation) => (a.mediaId ? 0 : 2) + (a.keywords.length ? 0 : 1);
+  const rank = (a: Automation) => (a.mediaId ? 0 : 2) + (a.anyComment ? 1 : 0);
   return candidates
-    .filter((a) => !a.keywords.length || a.keywords.some((k) => hasPhrase(words, k)))
+    .filter((a) => a.anyComment || a.keywords.some((k) => hasPhrase(words, k)))
     .sort((a, b) => rank(a) - rank(b))[0];
 }
 

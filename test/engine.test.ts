@@ -1,8 +1,9 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { matchComment } from "../lib/ingest";
-import { classify, hasPhrase, normalize, parseEvents, usage, validSignature } from "../lib/meta";
+import { classify, MetaError, parseEvents, safeError, usage, validSignature } from "../lib/meta";
 import { automations, lanes, runs, settings } from "../lib/schema";
+import { hasPhrase, normalize } from "../lib/text";
 import { FIRST_PER_HOUR, tick, work } from "../lib/worker";
 import { addAutomation, HOUR, ME, REAL_DB, setup, VERSION } from "./helpers";
 
@@ -602,12 +603,23 @@ describe("reading Instagram's data", () => {
   });
 
   test("the most specific automation wins", () => {
-    const a = (id: string, mediaId: string | null, keywords: string[]) => ({ id, versionId: id, mediaId, keywords, excluded: [], dmKeyword: false });
+    const a = (id: string, mediaId: string | null, keywords: string[]) => ({ id, versionId: id, mediaId, anyComment: !keywords.length, keywords, excluded: [], dmKeyword: false });
     const all = [a("any-any", null, []), a("any-key", null, ["x"]), a("post-any", "R", []), a("post-key", "R", ["x"])];
     expect(matchComment(all, ["R"], "x")?.id).toBe("post-key");
     expect(matchComment(all, ["R"], "y")?.id).toBe("post-any");
     expect(matchComment(all, ["Z"], "x")?.id).toBe("any-key");
     expect(matchComment(all, ["AD", "R"], "x")?.id).toBe("post-key");
+    // Unfinished: no post chosen, or no keywords yet.
+    expect(matchComment([a("no-post", "", ["x"]), { ...a("no-words", "R", []), anyComment: false }], ["R", ""], "x")).toBeUndefined();
+  });
+
+  test("logs never contain a query's values", async () => {
+    const broken = await t.db.insert(runs).values({ id: "x", automationId: "not-a-uuid", versionId: "x", source: "dm", personId: "secret-person", startedAt: new Date() }).catch((e: unknown) => e);
+    expect(String((broken as Error).message)).toContain("secret-person"); // this is why it can't be logged as it is
+    expect(safeError(broken)).not.toContain("secret-person");
+    expect(safeError(broken)).toMatch(/22P02/);
+    expect(safeError(new MetaError("limited", "613"))).toBe("limited 613");
+    expect(safeError(undefined)).toBe("Error");
   });
 
   test("error codes", () => {

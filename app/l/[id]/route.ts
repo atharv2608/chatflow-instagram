@@ -1,5 +1,5 @@
-import { and, eq, isNull } from "drizzle-orm";
-import { automationVersions, runs } from "@/lib/schema";
+import { and, eq, exists, inArray, isNull } from "drizzle-orm";
+import { automationVersions, messages, runs } from "@/lib/schema";
 import { db } from "@/lib/server";
 
 const BOT = /bot|crawl|spider|preview|facebookexternalhit|meta-external/i;
@@ -12,7 +12,18 @@ export async function GET(request: Request, { params }: RouteContext<"/l/[id]">)
         .select({ url: automationVersions.linkUrl })
         .from(runs)
         .innerJoin(automationVersions, eq(automationVersions.id, runs.versionId))
-        .where(eq(runs.id, id))
+        .where(
+          and(
+            eq(runs.id, id),
+            // The ID is also in the first button, so on its own it doesn't prove the follow step was passed.
+            exists(
+              db
+                .select({ id: messages.id })
+                .from(messages)
+                .where(and(eq(messages.runId, runs.id), eq(messages.kind, "content"), inArray(messages.status, ["sending", "sent", "unknown"]))),
+            ),
+          ),
+        )
     : [];
   if (!run?.url?.startsWith("https://")) return new Response("This link isn't available.", { status: 404 });
 

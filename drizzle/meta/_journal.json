@@ -15,6 +15,13 @@
       "when": 1798614100592,
       "tag": "0001_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798614486348,
+      "tag": "0002_automations_ui",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,7 @@ When someone comments a keyword on your Instagram Reel, ChatFlow DMs them a butt
 **Status:** two things live here.
 
 - **The test server** (`server.mjs`) handles one Reel and one keyword. The full flow ran live on 30 December 2026.
-- **The web app** (`app/`, `lib/`) is being built to replace it. It has owner-only sign-in and the sending engine. There are no screens for automations yet, and it isn't connected to Instagram.
+- **The web app** (`app/`, `lib/`) is being built to replace it. It has owner-only sign-in, the sending engine, and screens to build automations and see results. It isn't connected to Instagram yet, so it sends nothing.
 
 | Doc | Read it for |
 |---|---|

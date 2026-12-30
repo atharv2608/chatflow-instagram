@@ -67,13 +67,6 @@ export function parseEvents(body: any, accountId: string, now: Date): MetaEvent[
   return events;
 }
 
-/** Lower-case words separated by single spaces. Marks (\p{M}) are kept because Hindi vowels need them. */
-export const normalize = (text: string) =>
-  text.normalize("NFKC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean).join(" ");
-
-/** Whole words only: "tool" doesn't match "toolset". Both arguments must be normalized. */
-export const hasPhrase = (text: string, phrase: string) => phrase !== "" && ` ${text} `.includes(` ${phrase} `);
-
 // ---- Sending ----
 
 export const hashBody = (text: string) => createHash("sha256").update(text.trim()).digest("base64url");
@@ -101,6 +94,13 @@ export class MetaError extends Error {
   constructor(readonly kind: Failure, readonly code: string, readonly retryMs = 0) {
     super(`${kind} ${code}`); // Meta's own message is left out: it can contain IDs
   }
+}
+
+/** What may go in a log. Database errors carry the query's values, which include people's IDs and usernames. */
+export function safeError(e: unknown): string {
+  if (e instanceof MetaError) return e.message;
+  const { name, code, cause } = (e ?? {}) as { name?: string; code?: unknown; cause?: { code?: unknown } };
+  return [name ?? "Error", cause?.code ?? code].filter(Boolean).join(" ");
 }
 
 const LIMITED = new Set([4, 17, 613, 80002, 80006]);
@@ -166,6 +166,28 @@ export function metaClient(o: { url: string; token: string; secret: string; acco
     async publicReply(commentId: string, message: string) {
       const { json, percent } = await call(`/${encodeURIComponent(commentId)}/replies`, {}, { message });
       return { metaId: str(json?.id) || null, recipientId: null, percent };
+    },
+    /** The newest Reels and posts, up to 200. */
+    async media() {
+      const fields = "id,caption,media_product_type,media_type,permalink,thumbnail_url,media_url,timestamp,comments_count";
+      const items: any[] = [];
+      let after = "";
+      do {
+        const { json } = await call(`/${o.accountId}/media`, { fields, limit: "50", ...(after && { after }) });
+        items.push(...list(json?.data));
+        after = json?.paging?.next ? str(json.paging.cursors?.after) : "";
+      } while (after && items.length < 200);
+      return items
+        .filter((m) => str(m?.id) && str(m.permalink).startsWith("https://www.instagram.com/") && !Number.isNaN(Date.parse(m.timestamp)))
+        .map((m) => ({
+          id: m.id as string,
+          type: str(m.media_product_type) || str(m.media_type),
+          caption: str(m.caption),
+          permalink: m.permalink as string,
+          thumbnailUrl: str(m.thumbnail_url) || (m.media_type === "VIDEO" ? null : str(m.media_url) || null),
+          postedAt: new Date(m.timestamp),
+          comments: Number(m.comments_count) || 0,
+        }));
     },
     /** undefined means Meta didn't say, which is not the same as "not following". */
     async follows(personId: string): Promise<boolean | undefined> {

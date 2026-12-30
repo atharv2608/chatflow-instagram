@@ -1,7 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
+import { isNull, lt, or } from "drizzle-orm";
 import { after } from "next/server";
 import { ingest } from "@/lib/ingest";
-import { parseEvents, validSignature } from "@/lib/meta";
+import { parseEvents, safeError, validSignature } from "@/lib/meta";
+import { settings } from "@/lib/schema";
 import { db, instagram, wake } from "@/lib/server";
 
 const reply = (status: number, body = "") => new Response(body, { status, headers: { "Content-Type": "text/plain" } });
@@ -28,7 +30,19 @@ export async function POST(request: Request) {
     return reply(400);
   }
   const now = new Date();
-  // If this throws, the answer is a 500 and Meta sends the batch again.
-  if (await ingest(db, parseEvents(body, instagram.IG_ACCOUNT_ID, now), now)) after(() => wake()); // the schedule covers a failed wake
+  try {
+    // The schedule covers a failed wake-up.
+    if (await ingest(db, parseEvents(body, instagram.IG_ACCOUNT_ID, now), now))
+      after(() => wake().catch((e) => console.error("webhook: wake", safeError(e))));
+    after(() =>
+      db
+        .update(settings)
+        .set({ lastEventAt: now })
+        .where(or(isNull(settings.lastEventAt), lt(settings.lastEventAt, new Date(now.getTime() - 60_000)))),
+    );
+  } catch (e) {
+    console.error("webhook:", safeError(e));
+    return reply(500); // Meta sends the batch again
+  }
   return reply(200);
 }

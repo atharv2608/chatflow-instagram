@@ -1,0 +1,209 @@
+import { and, count, desc, eq, isNotNull, max, ne, sql } from "drizzle-orm";
+import * as z from "zod";
+import type { Db } from "./ingest";
+import { automations, automationVersions, media, runs, settings } from "./schema";
+import { bytes, LIMITS as L, normalize } from "./text";
+
+const text = (max: number) => z.string().trim().max(max, `Use ${max} characters or fewer`);
+const words = z
+  .array(text(L.keyword))
+  .max(L.keywords, `Use ${L.keywords} or fewer`)
+  .transform((all) => [...new Map(all.filter(normalize).map((k) => [normalize(k), k])).values()]); // no blanks, no repeats
+
+/** Everything the editor sends. Drafts may be incomplete, but never over a limit. */
+const draftSchema = z.object({
+  name: text(L.name).min(1, "Give it a name"),
+  mediaId: z.string().regex(/^\d*$/).max(40).nullable(),
+  anyComment: z.boolean(),
+  keywords: words,
+  excluded: words,
+  dmKeyword: z.boolean(),
+  publicReplies: z.array(text(L.reply)).max(L.replies).transform((all) => all.filter(Boolean)),
+  firstText: text(L.buttonText).refine((s) => bytes(s) <= L.firstBytes, "This is too long for Instagram"),
+  buttonLabel: text(L.label),
+  followMode: z.enum(["require", "ask", "off"]),
+  followText: text(L.buttonText).refine((s) => bytes(s) <= L.textBytes, "This is too long for Instagram"),
+  followLabel: text(L.label),
+  contentText: z.string().trim().refine((s) => bytes(s) <= L.textBytes, "This is over Instagram's 1,000-byte limit"),
+  linkUrl: z
+    .string()
+    .trim()
+    .max(L.url)
+    .refine((s) => {
+      if (!s) return true;
+      const url = URL.parse(s);
+      return url?.protocol === "https:" && url.hostname.includes(".") && !url.username && !url.password;
+    }, "Enter a full address that starts with https://"),
+  linkLabel: text(L.label),
+});
+
+/** What's also needed before it can go live. */
+const liveSchema = draftSchema.superRefine((a, ctx) => {
+  const need = (ok: unknown, field: keyof Draft, message: string) => ok || ctx.addIssue({ code: "custom", path: [field], message });
+  need(a.mediaId !== "", "mediaId", "Choose a Reel or post, or “Any post”");
+  need(a.anyComment || a.keywords.length, "keywords", "Add at least one keyword, or choose “Any comment”");
+  need(!a.dmKeyword || (!a.anyComment && a.keywords.length), "dmKeyword", "This needs at least one keyword");
+  need(a.firstText, "firstText", "Write the first message");
+  need(a.buttonLabel, "buttonLabel", "Name the button");
+  need(a.followMode === "off" || a.followText, "followText", "Write the message about following");
+  need(a.followMode !== "require" || a.followLabel, "followLabel", "Name the button");
+  need(a.contentText, "contentText", "Write the message people get");
+  need(!a.linkUrl || a.linkLabel, "linkLabel", "Name the link button");
+  need(!a.linkUrl || a.contentText.length <= L.buttonText, "contentText", `With a link button, use ${L.buttonText} characters or fewer`);
+});
+
+export type Draft = z.input<typeof draftSchema>;
+export type Errors = Partial<Record<keyof Draft | "form", string>>;
+export type Saved = { id: string; errors?: undefined } | { errors: Errors };
+
+function parse(input: unknown, live: boolean): { data: z.output<typeof draftSchema> } | { errors: Errors } {
+  const result = (live ? liveSchema : draftSchema).safeParse(input);
+  if (result.success) return { data: result.data };
+  const errors: Errors = {};
+  for (const issue of result.error.issues) errors[(issue.path[0] as keyof Draft) ?? "form"] ??= issue.message;
+  return { errors };
+}
+
+/** Two live automations must never compete for the same comment or DM. */
+async function conflict(tx: Db, id: string | null, a: { mediaId: string | null; anyComment: boolean; keywords: string[]; dmKeyword: boolean }): Promise<Errors | null> {
+  const others = await tx
+    .select()
+    .from(automations)
+    .where(and(eq(automations.status, "live"), id ? ne(automations.id, id) : undefined));
+  const mine = new Set(a.keywords.map(normalize));
+  for (const o of others) {
+    const shared = o.keywords.find((k) => mine.has(normalize(k)));
+    if (o.mediaId === a.mediaId) {
+      if (a.anyComment && o.anyComment) return { keywords: `“${o.name}” already answers any comment there` };
+      if (!a.anyComment && !o.anyComment && shared) return { keywords: `“${o.name}” already uses “${shared}” there` };
+    }
+    if (a.dmKeyword && o.dmKeyword && shared) return { dmKeyword: `“${o.name}” already answers “${shared}” sent as a DM` };
+  }
+  return null;
+}
+
+const contentOf = (a: z.output<typeof draftSchema>) => ({
+  firstText: a.firstText,
+  buttonLabel: a.buttonLabel,
+  followMode: a.followMode,
+  followText: a.followText,
+  followLabel: a.followLabel,
+  contentText: a.contentText,
+  linkUrl: a.linkUrl || null,
+  linkLabel: a.linkLabel || null,
+  publicReplies: a.publicReplies,
+});
+
+/** Waits for any other change to automations to finish, so two can't both go live with the same keyword. */
+const lock = (tx: Db) => tx.select({ id: settings.id }).from(settings).for("update");
+
+/** Creates or changes an automation. A live one has to stay complete. */
+export async function saveAutomation(db: Db, id: string | null, input: unknown, goLive: boolean, now = new Date()): Promise<Saved> {
+  return db.transaction(async (tx) => {
+    await lock(tx);
+    const [current] = id
+      ? await tx.select().from(automations).leftJoin(automationVersions, eq(automationVersions.id, automations.versionId)).where(eq(automations.id, id))
+      : [];
+    if (id && !current) return { errors: { form: "This automation no longer exists" } };
+    const status = goLive ? "live" : (current?.automations.status ?? "draft");
+    const live = status === "live";
+
+    const parsed = parse(input, live);
+    if ("errors" in parsed) return parsed;
+    const a = parsed.data;
+    if (live) {
+      if (a.mediaId) {
+        const [post] = await tx.select({ id: media.id }).from(media).where(eq(media.id, a.mediaId));
+        if (!post) return { errors: { mediaId: "That post wasn't found. Refresh the list and choose again" } };
+      }
+      const errors = await conflict(tx, id, a);
+      if (errors) return { errors };
+    }
+
+    const rules = { name: a.name, mediaId: a.mediaId, anyComment: a.anyComment, keywords: a.keywords, excluded: a.excluded, dmKeyword: a.dmKeyword, status, updatedAt: now } as const;
+    const [row] = current
+      ? await tx.update(automations).set(rules).where(eq(automations.id, current.automations.id)).returning({ id: automations.id })
+      : await tx.insert(automations).values(rules).returning({ id: automations.id });
+
+    // People in progress keep the version they started with, so a change adds a new one.
+    const content = contentOf(a);
+    const old = current?.automation_versions;
+    const same = old && Object.entries(content).every(([k, v]) => JSON.stringify(old[k as keyof typeof content]) === JSON.stringify(v));
+    if (!same) {
+      const [version] = await tx.insert(automationVersions).values({ ...content, automationId: row!.id }).returning({ id: automationVersions.id });
+      await tx.update(automations).set({ versionId: version!.id }).where(eq(automations.id, row!.id));
+    }
+    return { id: row!.id };
+  });
+}
+
+export async function getAutomation(db: Db, id: string) {
+  const [row] = await db
+    .select()
+    .from(automations)
+    .innerJoin(automationVersions, eq(automationVersions.id, automations.versionId))
+    .leftJoin(media, eq(media.id, automations.mediaId))
+    .where(eq(automations.id, id));
+  if (!row) return null;
+  const { automations: a, automation_versions: v, media: post } = row;
+  const draft: Draft = {
+    name: a.name, mediaId: a.mediaId, anyComment: a.anyComment, keywords: a.keywords, excluded: a.excluded, dmKeyword: a.dmKeyword,
+    publicReplies: v.publicReplies, firstText: v.firstText, buttonLabel: v.buttonLabel, followMode: v.followMode,
+    followText: v.followText, followLabel: v.followLabel, contentText: v.contentText, linkUrl: v.linkUrl ?? "", linkLabel: v.linkLabel ?? "",
+  };
+  return { id: a.id, status: a.status, post, draft };
+}
+
+/** Going live from the list runs the same checks as the editor. */
+export async function setStatus(db: Db, id: string, status: "live" | "paused" | "archived", now = new Date()): Promise<Saved> {
+  if (status === "live") {
+    const found = await getAutomation(db, id);
+    return found ? saveAutomation(db, id, found.draft, true, now) : { errors: { form: "This automation no longer exists" } };
+  }
+  await db.update(automations).set({ status, updatedAt: now }).where(eq(automations.id, id));
+  return { id };
+}
+
+export async function duplicateAutomation(db: Db, id: string): Promise<Saved> {
+  const found = await getAutomation(db, id);
+  if (!found) return { errors: { form: "This automation no longer exists" } };
+  return saveAutomation(db, null, { ...found.draft, name: `${found.draft.name.slice(0, L.name - 7)} (copy)` }, false);
+}
+
+export type Status = (typeof automations.$inferSelect)["status"];
+
+export async function listAutomations(db: Db) {
+  const stats = db
+    .select({
+      automationId: runs.automationId,
+      started: count().as("started"),
+      delivered: count(runs.deliveredAt).as("delivered"),
+      clicked: count(runs.clickedAt).as("clicked"),
+      lastRun: max(runs.startedAt).as("last_run"),
+    })
+    .from(runs)
+    .groupBy(runs.automationId)
+    .as("stats");
+  return db
+    .select({
+      id: automations.id,
+      name: automations.name,
+      status: automations.status,
+      mediaId: automations.mediaId,
+      anyComment: automations.anyComment,
+      keywords: automations.keywords,
+      updatedAt: automations.updatedAt,
+      thumbnailUrl: media.thumbnailUrl,
+      caption: media.caption,
+      hasLink: isNotNull(automationVersions.linkUrl).mapWith(Boolean),
+      started: sql<number>`coalesce(${stats.started}, 0)`.mapWith(Number),
+      delivered: sql<number>`coalesce(${stats.delivered}, 0)`.mapWith(Number),
+      clicked: sql<number>`coalesce(${stats.clicked}, 0)`.mapWith(Number),
+      lastRun: stats.lastRun,
+    })
+    .from(automations)
+    .leftJoin(automationVersions, eq(automationVersions.id, automations.versionId))
+    .leftJoin(media, eq(media.id, automations.mediaId))
+    .leftJoin(stats, eq(stats.automationId, automations.id))
+    .orderBy(desc(automations.updatedAt));
+}

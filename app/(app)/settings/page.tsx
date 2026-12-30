@@ -1,0 +1,87 @@
+import { and, desc, eq, gt } from "drizzle-orm";
+import type { ReactNode } from "react";
+import { formatDateTime, formatNumber } from "@/lib/format";
+import { getHealth } from "@/lib/insights";
+import { explain } from "@/lib/reasons";
+import { session as sessions } from "@/lib/schema";
+import { db, instagram, requireOwner } from "@/lib/server";
+import { AuthButton } from "../../auth-button";
+import { ActionButton } from "../action-button";
+import { resume, setForceAsk, setPaused, signOutOthers } from "./actions";
+
+export const metadata = { title: "Settings" };
+
+const LANES = { first: "First DMs", answers: "Replies to taps", public: "Public replies" };
+
+const Row = ({ title, text, children }: { title: string; text: ReactNode; children?: ReactNode }) => (
+  <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 p-5">
+    <div className="min-w-0 flex-1 basis-64"><h3 className="text-sm font-medium">{title}</h3><div className="mt-0.5 text-sm text-muted">{text}</div></div>
+    {children}
+  </div>
+);
+const Group = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="mt-6"><h2 className="mb-2 text-sm font-medium text-muted">{title}</h2><div className="card divide-y">{children}</div></section>
+);
+
+/** "Chrome on Mac". Good enough to recognize your own devices. */
+function device(agent: string | null) {
+  const find = (names: [RegExp, string][]) => names.find(([r]) => r.test(agent ?? ""))?.[1];
+  const browser = find([[/Edg/, "Edge"], [/Firefox|FxiOS/, "Firefox"], [/Chrome|CriOS/, "Chrome or Brave"], [/Safari/, "Safari"]]);
+  const system = find([[/iPhone|iPad/, "iPhone or iPad"], [/Android/, "Android"], [/Mac/, "Mac"], [/Windows/, "Windows"], [/Linux/, "Linux"]]);
+  return `${browser ?? "Unknown browser"} on ${system ?? "an unknown device"}`;
+}
+
+export default async function SettingsPage() {
+  const { session: current, user } = await requireOwner();
+  const now = new Date();
+  const h = await getHealth(db, now);
+  const devices = await db
+    .select({ id: sessions.id, agent: sessions.userAgent, ip: sessions.ipAddress, at: sessions.createdAt })
+    .from(sessions)
+    .where(and(eq(sessions.userId, current.userId), gt(sessions.expiresAt, now)))
+    .orderBy(desc(sessions.createdAt));
+  const waiting = h.waiting.first + h.waiting.answers + h.waiting.public;
+  const queue = waiting ? `${formatNumber(waiting)} messages are waiting.` : "Nothing is waiting.";
+
+  return (
+    <div className="max-w-3xl">
+      <h1 className="text-2xl font-semibold">Settings</h1>
+
+      <Group title="Sending">
+        <Row title={h.paused ? "Everything is paused" : "Sending is on"} text={<>{h.pauseReason && <>{explain(h.pauseReason)} </>}{queue} {!h.paused ? "Pausing stops every automation at once." : instagram ? "Comments are still collected while paused." : "You can turn this on once Instagram is connected."}</>}>
+          {h.paused ? (
+            <ActionButton action={setPaused.bind(null, false)} disabled={!instagram} className="btn btn-primary" ask={`Turn sending on? ${queue}`}>Turn Sending On</ActionButton>
+          ) : (
+            <ActionButton action={setPaused.bind(null, true)}>Pause Everything</ActionButton>
+          )}
+        </Row>
+        {h.blocked.map((b) => (
+          <Row key={b.name} title={`${LANES[b.name]} are on hold`} text={b.needsOwner ? explain(b.reason) : `${explain(b.reason)} They continue at ${formatDateTime(b.until)}.`}>
+            {b.needsOwner && <ActionButton action={resume.bind(null, b.name)} ask={`Resume ${LANES[b.name].toLowerCase()}?`}>Resume</ActionButton>}
+          </Row>
+        ))}
+        <Row title="Never require a follow" text={h.forceAsk ? "On. Automations set to “Require” deliver first, then ask." : "Off. Turn it on if Instagram warns you: “Require” then acts like “Ask” everywhere."}>
+          <ActionButton action={setForceAsk.bind(null, !h.forceAsk)}>{h.forceAsk ? "Turn Off" : "Turn On"}</ActionButton>
+        </Row>
+      </Group>
+
+      <Group title="Instagram">
+        <Row
+          title={instagram ? "Connected" : "Not connected yet"}
+          text={instagram ? (h.lastEventAt ? `Last heard from Instagram: ${formatDateTime(h.lastEventAt)}` : "Nothing has arrived from Instagram yet.") : "The access token is added at launch. Until then nothing can be received or sent."}
+        />
+      </Group>
+
+      <Group title="Signed-in devices">
+        {devices.map((d) => (
+          <Row key={d.id} title={device(d.agent) + (d.id === current.id ? " (this one)" : "")} text={`Signed in ${formatDateTime(d.at)}${d.ip ? ` from ${d.ip}` : ""}`} />
+        ))}
+        <div className="flex flex-wrap gap-3 p-5">
+          <AuthButton action="signOut" />
+          {devices.length > 1 && <ActionButton action={signOutOthers}>Sign Out Other Devices</ActionButton>}
+        </div>
+      </Group>
+      <p className="mt-4 text-sm text-muted">Signed in as {user.email}. Sign-ins end after 7 days.</p>
+    </div>
+  );
+}

@@ -1,7 +1,7 @@
 import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, min, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./ingest";
-import { button, hashBody, linkButton, type Meta, MetaError } from "./meta";
+import { button, hashBody, linkButton, type Meta, MetaError, safeError } from "./meta";
 import { automationVersions, lanes, messages, runs, settings } from "./schema";
 
 const SECOND = 1000;
@@ -419,7 +419,7 @@ export async function tick(d: Deps, lane: Lane): Promise<number> {
         if (await handle(d, row)) stop = true;
       } catch (e) {
         // The row stays reserved and is picked up again after STALE_MS.
-        console.error("worker: message", row.id, e instanceof Error ? e.message : "failed");
+        console.error("worker: message", row.id, safeError(e));
       }
     }),
   );

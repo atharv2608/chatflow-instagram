@@ -93,8 +93,9 @@ export const automations = pgTable("automations", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   status: text("status", { enum: ["draft", "live", "paused", "archived"] }).notNull().default("draft"),
-  mediaId: text("media_id"), // null means any post
-  keywords: text("keywords").array().notNull().default([]), // empty means any comment
+  mediaId: text("media_id"), // null means any post, "" means not chosen yet
+  anyComment: boolean("any_comment").notNull().default(false), // otherwise only the keywords below
+  keywords: text("keywords").array().notNull().default([]),
   excluded: text("excluded").array().notNull().default([]),
   dmKeyword: boolean("dm_keyword").notNull().default(false), // the keywords also work when sent as a DM
   versionId: uuid("version_id").references((): AnyPgColumn => automationVersions.id),
@@ -116,6 +117,18 @@ export const automationVersions = pgTable("automation_versions", {
   linkLabel: text("link_label"),
   publicReplies: text("public_replies").array().notNull().default([]),
   createdAt: created(),
+}).enableRLS();
+
+/** The account's Reels and posts, for the picker. */
+export const media = pgTable("media", {
+  id: text("id").primaryKey(),
+  type: text("type").notNull(),
+  caption: text("caption").notNull(),
+  permalink: text("permalink").notNull(),
+  thumbnailUrl: text("thumbnail_url"), // Instagram's links stop working after a few days
+  postedAt: time("posted_at").notNull(),
+  comments: integer("comments").notNull(),
+  syncedAt: time("synced_at").notNull(),
 }).enableRLS();
 
 /** One person going through one automation. The times are the funnel. */
@@ -190,6 +203,7 @@ export const settings = pgTable(
     pauseReason: text("pause_reason"),
     forceAsk: boolean("force_ask").notNull().default(false), // treat Require as Ask everywhere
     tokenVersion: integer("token_version").notNull().default(1),
+    lastEventAt: time("last_event_at"), // when Instagram last sent us anything, to the minute
     workerUntil: time("worker_until"), // a worker is running until this time
   },
   (t) => [check("settings_one_row", sql`${t.id} = 1`)],
