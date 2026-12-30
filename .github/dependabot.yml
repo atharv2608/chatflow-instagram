@@ -4,6 +4,8 @@ updates:
     directory: /
     schedule: { interval: weekly }
     cooldown: { default-days: 7 } # Bad releases are usually caught within days. Security fixes skip this.
+    ignore:
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] } # Must match the Node.js version we run
     groups:
       minor: { update-types: [minor, patch] }
   - package-ecosystem: github-actions
