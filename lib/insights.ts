@@ -95,7 +95,21 @@ const STATES = {
   waiting: and(isNull(runs.firstDmAt), isNull(runs.tappedAt), isNull(runs.promptedAt), isNull(runs.deliveredAt), isNull(runs.failedAt)),
 } satisfies Record<string, SQL | undefined>;
 export type RunState = keyof typeof STATES;
-export const isRunState = (value: unknown): value is RunState => typeof value === "string" && Object.hasOwn(STATES, value);
+
+// Someone is only asked to follow after Instagram said they didn't, so "asked, then confirmed" means a new follower.
+const FILTERS = {
+  new_follower: and(isNotNull(runs.followedAt), isNotNull(runs.promptedAt)),
+  following: and(isNotNull(runs.followedAt), isNull(runs.promptedAt)),
+  ...STATES,
+} satisfies Record<string, SQL | undefined>;
+export type RunFilter = keyof typeof FILTERS;
+export const isRunFilter = (value: unknown): value is RunFilter => typeof value === "string" && Object.hasOwn(FILTERS, value);
+
+/** Matches FILTERS. Null means Instagram hasn't confirmed anything, because they haven't tapped or no follow is required. */
+export function followOf(r: Pick<typeof runs.$inferSelect, "followedAt" | "promptedAt">): "new_follower" | "following" | "not_yet" | null {
+  if (r.followedAt) return r.promptedAt ? "new_follower" : "following";
+  return r.promptedAt ? "not_yet" : null;
+}
 
 /** Each run is in exactly one state. Matches STATES. */
 export function stateOf(r: Pick<typeof runs.$inferSelect, "clickedAt" | "deliveredAt" | "failedAt" | "promptedAt" | "firstDmAt" | "tappedAt">): RunState {
@@ -106,14 +120,22 @@ export function stateOf(r: Pick<typeof runs.$inferSelect, "clickedAt" | "deliver
   return r.firstDmAt || r.tappedAt ? "sent" : "waiting";
 }
 
+/** How many people each filter shows. */
+export async function countRuns(db: Db, scope: Scope): Promise<Record<RunFilter | "all", number>> {
+  const n = (which: SQL | undefined) => sql<number>`count(*) filter (where ${which})`.mapWith(Number);
+  const each = Object.fromEntries(Object.entries(FILTERS).map(([k, which]) => [k, n(which)])) as Record<RunFilter, ReturnType<typeof n>>;
+  const [row] = await db.select({ all: count(), ...each }).from(runs).where(within(scope));
+  return row!;
+}
+
 const PAGE = 50;
-export async function listRuns(db: Db, scope: Scope, now: Date, { state, page = 1 }: { state?: RunState; page?: number } = {}) {
+export async function listRuns(db: Db, scope: Scope, now: Date, { filter, page = 1 }: { filter?: RunFilter; page?: number } = {}) {
   // ponytail: offset paging. Switch to a cursor if pages in the thousands get slow
   const rows = await db
     .select({ run: runs, automation: automations.name, retryUntil: lastTry(db) })
     .from(runs)
     .innerJoin(automations, eq(automations.id, runs.automationId))
-    .where(and(state ? STATES[state] : undefined, within(scope)))
+    .where(and(filter ? FILTERS[filter] : undefined, within(scope)))
     .orderBy(desc(runs.startedAt), desc(runs.id))
     .limit(PAGE + 1)
     .offset((page - 1) * PAGE);
@@ -123,6 +145,7 @@ export async function listRuns(db: Db, scope: Scope, now: Date, { state, page = 
       ...run,
       automation,
       state: stateOf(run),
+      follow: followOf(run),
       canRetry: Boolean(run.failedAt && !run.deliveredAt && !run.personId.startsWith("gone:") && retryUntil && new Date(retryUntil) > now),
     })),
   };

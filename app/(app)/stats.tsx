@@ -2,11 +2,11 @@ import Link from "next/link";
 import { formatNumber, formatRate } from "@/lib/format";
 import { type Range, RANGES, type Totals } from "@/lib/insights";
 
-export function RangePicker({ path, days }: { path: string; days: Range }) {
+export function RangePicker({ path, days, keep }: { path: string; days: Range; keep?: Record<string, string> }) {
   return (
     <nav aria-label="Time range" className="flex gap-1">
       {RANGES.map((r) => (
-        <Link key={r} href={`${path}?days=${r}`} scroll={false} aria-current={r === days ? "page" : undefined}
+        <Link key={r} href={{ pathname: path, query: { ...keep, days: r } }} scroll={false} aria-current={r === days ? "page" : undefined}
           className={`rounded-lg px-3 py-1.5 text-sm font-medium ${r === days ? "bg-accent-soft text-accent-ink" : "text-muted hover:bg-raised hover:text-ink"}`}>
           {r} days
         </Link>

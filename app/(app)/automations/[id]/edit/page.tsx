@@ -6,6 +6,7 @@ import { accounts, db, requireOwner } from "@/lib/server";
 import { Editor } from "../../editor";
 
 export const metadata = { title: "Edit Automation" };
+export const unstable_dynamicStaleTime = 0; // never edit a remembered copy: saving it could undo a newer change
 
 export default async function EditAutomationPage({ params }: PageProps<"/automations/[id]/edit">) {
   await requireOwner();

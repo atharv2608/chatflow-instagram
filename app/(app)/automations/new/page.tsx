@@ -4,6 +4,7 @@ import { currentAccount, db, requireOwner } from "@/lib/server";
 import { Editor } from "../editor";
 
 export const metadata = { title: "New Automation" };
+export const unstable_dynamicStaleTime = 0; // never edit a remembered copy: saving it could undo a newer change
 
 const STARTER: Draft = {
   name: "New automation",

@@ -21,6 +21,7 @@ export function Nav() {
           <Link
             key={href}
             href={href}
+            prefetch // the whole page, so the first click is instant too
             aria-current={current ? "page" : undefined}
             className={`flex flex-col items-center gap-1 rounded-lg px-1 py-2 text-xs font-medium md:flex-row md:gap-2.5 md:px-3 md:text-sm ${current ? "bg-accent-soft text-accent-ink" : "text-muted hover:bg-raised hover:text-ink"}`}
           >

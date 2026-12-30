@@ -1,7 +1,7 @@
 import { and, desc, eq, gt } from "drizzle-orm";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatDateTime, formatNumber, formatTime } from "@/lib/format";
 import { getHealth } from "@/lib/insights";
 import { KEEP_DAYS } from "@/lib/privacy";
 import { explain } from "@/lib/reasons";
@@ -9,6 +9,7 @@ import { session as sessions } from "@/lib/schema";
 import { currentAccount, db, instagram, listAccounts, requireOwner } from "@/lib/server";
 import { AuthButton } from "../../auth-button";
 import { ActionButton } from "../action-button";
+import { Refresh } from "../refresh";
 import { DeletePerson } from "./delete-person";
 import { resume, setForceAsk, setPaused, signOutOthers } from "./actions";
 
@@ -52,7 +53,7 @@ export default async function SettingsPage() {
 
   return (
     <div className="max-w-3xl">
-      <h1 className="text-2xl font-semibold">Settings</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold">Settings</h1><Refresh at={formatTime(now)} /></div>
 
       <Group title={many ? `Sending for ${label}` : "Sending"}>
         <Row title={h.paused ? many ? "This account is paused" : "Everything is paused" : "Sending is on"} text={<>{h.pauseReason && <>{explain(h.pauseReason)} </>}{queue} {!h.paused ? many ? "Pausing stops all of this account’s automations at once." : "Pausing stops every automation at once." : instagram ? "Comments are still collected while paused." : "You can turn this on once Instagram is connected."}</>}>

@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { listAutomations } from "@/lib/automations";
-import { formatDateTime, formatNumber, formatRate } from "@/lib/format";
+import { formatDateTime, formatNumber, formatRate, formatTime } from "@/lib/format";
 import { currentAccount, db, requireOwner } from "@/lib/server";
 import { Icon } from "../../icons";
+import { Refresh } from "../refresh";
 import { StatusBadge } from "../status";
 import { Thumb } from "../thumb";
 import { RowActions } from "./row-actions";
@@ -28,7 +29,7 @@ export default async function AutomationsPage({ searchParams }: PageProps<"/auto
     <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Automations</h1>
-        <Link href="/automations/new" className="btn btn-primary"><Icon name="plus" size={16} />New Automation</Link>
+        <div className="flex flex-wrap items-center gap-3"><Refresh at={formatTime(new Date())} /><Link href="/automations/new" className="btn btn-primary"><Icon name="plus" size={16} />New Automation</Link></div>
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">

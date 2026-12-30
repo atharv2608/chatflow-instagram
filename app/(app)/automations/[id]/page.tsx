@@ -2,10 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import * as z from "zod";
 import { getAutomation } from "@/lib/automations";
-import { getDaily, getTotals, listRuns, parseRange } from "@/lib/insights";
+import { formatTime } from "@/lib/format";
+import { getDaily, getTotals, parseRange } from "@/lib/insights";
 import { db, listAccounts, requireOwner } from "@/lib/server";
 import { DailyChart } from "../../daily-chart";
-import { RunsTable } from "../../runs-table";
+import { People } from "../../people";
+import { Refresh } from "../../refresh";
 import { Funnel, RangePicker } from "../../stats";
 import { StatusBadge } from "../../status";
 import { Thumb } from "../../thumb";
@@ -18,12 +20,12 @@ export default async function AutomationPage({ params, searchParams }: PageProps
   const id = z.uuid().safeParse((await params).id);
   const a = id.success ? await getAutomation(db, id.data) : null;
   if (!a) notFound();
-  const days = parseRange((await searchParams).days);
+  const query = await searchParams;
+  const days = parseRange(query.days);
   const now = new Date();
   const only = { automationId: a.id };
   const totals = await getTotals(db, only, days, now);
   const daily = await getDaily(db, only, days, now);
-  const { rows, more } = await listRuns(db, only, now);
   const accounts = await listAccounts();
   const { draft: d, post } = a;
 
@@ -44,7 +46,10 @@ export default async function AutomationPage({ params, searchParams }: PageProps
         <div><RowActions id={a.id} name={d.name} status={a.status} /></div>
       </header>
 
-      <div className="mb-3"><RangePicker path={`/automations/${a.id}`} days={days} /></div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <RangePicker path={`/automations/${a.id}`} days={days} keep={typeof query.state === "string" ? { state: query.state } : undefined} />
+        <Refresh at={formatTime(now)} />
+      </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="card p-5">
           <h2 className="mb-4 text-sm font-medium">How far people got</h2>
@@ -53,9 +58,9 @@ export default async function AutomationPage({ params, searchParams }: PageProps
         <section className="card p-5"><DailyChart days={daily} /></section>
       </div>
 
-      <h2 className="mt-8 mb-3 text-lg font-semibold">People</h2>
-      {rows.length ? <RunsTable rows={rows} /> : <p className="card px-6 py-10 text-center text-sm text-muted">Nobody has started this one yet.</p>}
-      {more && <p className="mt-3 text-sm text-muted">Showing the newest 50. <Link href="/activity" className="underline underline-offset-2">See everyone in Activity</Link></p>}
+      <h2 className="mt-8 text-lg font-semibold">People</h2>
+      <p className="mt-1 mb-3 text-sm text-muted">Everyone who ever started this automation, newest first. “New follower” means they followed after your DM asked them to.</p>
+      <People scope={only} path={`/automations/${a.id}`} query={query} keep={{ days: String(days) }} />
     </>
   );
 }

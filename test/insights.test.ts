@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { getDaily, getHealth, getTop, getTotals, isRunState, listRuns, rangeStart, resumeLane, retryRun, stateOf } from "../lib/insights";
+import { countRuns, getDaily, getHealth, getTop, getTotals, isRunFilter, listRuns, rangeStart, resumeLane, retryRun, stateOf } from "../lib/insights";
 import { explain } from "../lib/reasons";
 import { automations, lanes, runs } from "../lib/schema";
 import { addAutomation, HOUR, ME, setup } from "./helpers";
@@ -33,12 +33,31 @@ test("totals, chart and list all match the stored runs", async () => {
   // Every run is in exactly one state, and the filter agrees with the label.
   let sum = 0;
   for (const state of ["clicked", "delivered", "failed", "follow", "sent", "waiting"] as const) {
-    const { rows } = await listRuns(t.db, { accountId: ME }, t.clock.now, { state });
+    const { rows } = await listRuns(t.db, { accountId: ME }, t.clock.now, { filter: state });
     expect(rows.every((r) => r.state === state)).toBe(true);
     sum += rows.length;
   }
   expect(sum).toBe(4);
-  expect(isRunState("toString")).toBe(false);
+  expect(isRunFilter("toString")).toBe(false);
+});
+
+test("the list shows who followed, and who followed only after being asked", async () => {
+  await addAutomation(t.db);
+  t.ig.follows.set("already", true);
+  for (const p of ["already", "convinced", "asked", "silent"]) await t.comment(p, "tools");
+  await t.drain();
+  const run = Object.fromEntries((await t.runs()).map((r) => [r.personId, `run:${r.id}`]));
+  for (const p of ["already", "convinced", "asked"]) await t.tap(p, run[p]!);
+  await t.drain();
+  t.pass(60_000);
+  t.ig.follows.set("convinced", true);
+  await t.tap("convinced", run.convinced!); await t.drain();
+
+  const people = async (filter?: "new_follower" | "following") => (await listRuns(t.db, { accountId: ME }, t.clock.now, { filter })).rows;
+  expect(Object.fromEntries((await people()).map((r) => [r.personId, r.follow]))).toEqual({ already: "following", convinced: "new_follower", asked: "not_yet", silent: null });
+  expect((await people("new_follower")).map((r) => r.personId)).toEqual(["convinced"]);
+  expect((await people("following")).map((r) => r.personId)).toEqual(["already"]);
+  expect(await countRuns(t.db, { accountId: ME })).toEqual({ all: 4, new_follower: 1, following: 1, delivered: 2, follow: 1, sent: 1, clicked: 0, failed: 0, waiting: 0 });
 });
 
 test("a day starts at midnight in India", async () => {
@@ -60,7 +79,7 @@ test("a failed run can be retried once, and the DM goes out", async () => {
   t.ig.fault = refuse();
   await t.comment("ana", "tools"); await t.drain();
   const [run] = await t.runs();
-  expect((await listRuns(t.db, { accountId: ME }, t.clock.now, { state: "failed" })).rows).toMatchObject([{ id: run!.id, canRetry: true }]);
+  expect((await listRuns(t.db, { accountId: ME }, t.clock.now, { filter: "failed" })).rows).toMatchObject([{ id: run!.id, canRetry: true }]);
   t.ig.fault = () => undefined;
   const results = await Promise.all([retryRun(t.db, run!.id, t.clock.now), retryRun(t.db, run!.id, t.clock.now)]);
   expect(results.filter((r) => r === null)).toHaveLength(1);
@@ -80,7 +99,7 @@ test("a retry is refused when it's too late, or the person started again", async
   expect(await retryRun(t.db, ana!.id, t.clock.now)).toMatch(/started again/);
   t.pass(7 * DAY);
   expect(await retryRun(t.db, bob!.id, t.clock.now)).toMatch(/too late/);
-  expect((await listRuns(t.db, { accountId: ME }, t.clock.now, { state: "failed" })).rows.map((r) => r.canRetry)).toEqual([false, false]);
+  expect((await listRuns(t.db, { accountId: ME }, t.clock.now, { filter: "failed" })).rows.map((r) => r.canRetry)).toEqual([false, false]);
   expect(await retryRun(t.db, "nope", t.clock.now)).toBeTruthy();
 });
 

@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { formatNumber, formatRate } from "@/lib/format";
+import { formatNumber, formatRate, formatTime } from "@/lib/format";
 import { getDaily, getHealth, getTop, getTotals, parseRange } from "@/lib/insights";
 import { currentAccount, db, instagram, requireOwner } from "@/lib/server";
 import { Attention } from "./attention";
 import { DailyChart } from "./daily-chart";
+import { Refresh } from "./refresh";
 import { RangePicker, Tiles } from "./stats";
 import { StatusBadge } from "./status";
 import { Thumb } from "./thumb";
@@ -24,7 +25,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
     <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Home</h1>
-        <RangePicker path="/" days={days} />
+        <div className="flex flex-wrap items-center gap-3"><RangePicker path="/" days={days} /><Refresh at={formatTime(now)} /></div>
       </div>
       <Attention health={health} connected={instagram !== null} />
       <Tiles t={totals} />
