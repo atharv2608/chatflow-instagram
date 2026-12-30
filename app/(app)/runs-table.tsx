@@ -55,7 +55,7 @@ export function RunsTable({ rows, showAutomation }: { rows: Row[]; showAutomatio
             const [label, icon, color] = STATE_LABELS[r.state];
             return (
               <tr key={r.id} className="align-top [&>td]:px-4 [&>td]:py-3">
-                <td><span className="font-medium break-all">{r.username ? <a href={`https://www.instagram.com/${encodeURIComponent(r.username)}/`} target="_blank" rel="noopener noreferrer" translate="no" className="hover:underline">@{r.username}</a> : r.personId.startsWith("gone:") ? "Name removed" : `ID ${r.personId}`}</span><span className="block text-xs text-muted">{r.source === "dm" ? "Sent a DM" : "Commented"}</span></td>
+                <td><span className="font-medium break-all">{r.username ? <a href={`https://www.instagram.com/${encodeURIComponent(r.username)}/`} target="_blank" rel="noopener noreferrer" translate="no" className="hover:underline">@{r.username}</a> : r.personId.startsWith("gone:") ? "Name removed" : `ID ${r.personId}`}</span><span className="block text-xs text-muted">{r.source === "dm" ? "Sent a DM" : r.missed ? "Commented · Missed by Instagram" : "Commented"}</span></td>
                 {showAutomation && <td className="hidden md:table-cell"><Link href={`/automations/${r.automationId}`} className="hover:underline">{r.automation}</Link></td>}
                 <td className="hidden sm:table-cell"><Follow r={r} /></td>
                 <td>

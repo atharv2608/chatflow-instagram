@@ -604,7 +604,7 @@ describe("reading Instagram's data", () => {
   });
 
   test("the most specific automation wins", () => {
-    const a = (id: string, mediaId: string | null, keywords: string[]) => ({ id, versionId: id, mediaId, anyComment: !keywords.length, keywords, excluded: [], dmKeyword: false });
+    const a = (id: string, mediaId: string | null, keywords: string[]) => ({ id, versionId: id, mediaId, anyComment: !keywords.length, keywords, excluded: [], dmKeyword: false, liveSince: null });
     const all = [a("any-any", null, []), a("any-key", null, ["x"]), a("post-any", "R", []), a("post-key", "R", ["x"])];
     expect(matchComment(all, ["R"], "x")?.id).toBe("post-key");
     expect(matchComment(all, ["R"], "y")?.id).toBe("post-any");

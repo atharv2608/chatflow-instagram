@@ -103,6 +103,7 @@ export const automations = pgTable("automations", {
   excluded: text("excluded").array().notNull().default([]),
   dmKeyword: boolean("dm_keyword").notNull().default(false), // the keywords also work when sent as a DM
   versionId: uuid("version_id").references((): AnyPgColumn => automationVersions.id),
+  liveSince: time("live_since"), // when it went live, or last changed which comments it answers. Older comments are left alone
   createdAt: created(),
   updatedAt: updated(),
 }).enableRLS();
@@ -164,6 +165,7 @@ export const runs = pgTable(
     recipientId: text("recipient_id"), // the ID Meta returned for the first DM
     username: text("username"),
     commentId: text("comment_id").unique(), // so a comment delivered twice starts one run
+    missed: boolean("missed").notNull().default(false), // Instagram didn't notify us of the comment: we found it ourselves
     startedAt: time("started_at").notNull(),
     firstDmAt: time("first_dm_at"),
     tappedAt: time("tapped_at"),
@@ -231,6 +233,7 @@ export const settings = pgTable("settings", {
   tokenVersion: integer("token_version").notNull().default(1),
   lastEventAt: time("last_event_at"), // when Instagram last sent us anything, to the minute
   workerUntil: time("worker_until"), // a worker is running until this time
+  sweepAt: time("sweep_at"), // when missed comments may be looked for again
 }).enableRLS();
 
 /** Separate queues, so a limit on one never slows the others. */

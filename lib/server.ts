@@ -14,6 +14,7 @@ import { metaClient, safeError } from "./meta";
 import { cleanUp } from "./privacy";
 import * as schema from "./schema";
 import { lanes, settings } from "./schema";
+import { sweepComments } from "./sweep";
 import { work } from "./worker";
 
 const env = authEnv
@@ -116,7 +117,15 @@ export async function runWorker() {
   const next = Math.min(...results.map((r) => (r.status === "fulfilled" ? (r.value ?? Infinity) : Infinity)));
   if (next < 3_600_000) await wake(next); // the 15-minute schedule covers anything later
   // Last, so it never holds up a message.
-  await Promise.all(accounts.map((a) => checkFollows({ db, accountId: a.id, meta: a.meta }).catch((e) => console.error("follows:", safeError(e)))));
+  const found = await Promise.all(
+    accounts.map(async (a) => {
+      const d = { db, accountId: a.id, meta: a.meta };
+      const missed = sweepComments(d).catch((e) => console.error("sweep:", safeError(e)));
+      await checkFollows(d).catch((e) => console.error("follows:", safeError(e)));
+      return missed;
+    }),
+  );
+  if (found.includes(true)) await wake();
   const failed = results.find((r) => r.status === "rejected");
   if (failed) throw new Error(safeError(failed.reason)); // the queue logs this and tries again
 }

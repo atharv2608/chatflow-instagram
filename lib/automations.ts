@@ -136,9 +136,13 @@ export async function saveAutomation(db: Db, target: { accountId: string } | { i
     }
 
     const rules = { name: a.name, mediaId: a.mediaId, anyComment: a.anyComment, keywords: a.keywords, excluded: a.excluded, dmKeyword: a.dmKeyword, status, updatedAt: now } as const;
+    // Changing which comments it answers starts afresh, so a new keyword never reaches back to old comments.
+    const before = current?.automations;
+    const unchanged = before?.status === "live" && (["mediaId", "anyComment", "keywords", "excluded"] as const).every((k) => JSON.stringify(before[k]) === JSON.stringify(rules[k]));
+    const liveSince = live && !unchanged ? now : before?.liveSince;
     const [row] = current
-      ? await tx.update(automations).set(rules).where(eq(automations.id, current.automations.id)).returning({ id: automations.id })
-      : await tx.insert(automations).values({ ...rules, accountId }).returning({ id: automations.id });
+      ? await tx.update(automations).set({ ...rules, liveSince }).where(eq(automations.id, current.automations.id)).returning({ id: automations.id })
+      : await tx.insert(automations).values({ ...rules, liveSince, accountId }).returning({ id: automations.id });
 
     // People in progress keep the version they started with, so a change adds a new one.
     const content = contentOf(a);

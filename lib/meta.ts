@@ -201,6 +201,26 @@ export function metaClient(o: { url: string; token: string; secret: string; acco
           comments: Number(m.comments_count) || 0,
         }));
     },
+    /** One page of a post's comments, newest first. Instagram leaves some out, so this can't replace notifications. */
+    async comments(mediaId: string, after = "") {
+      const fields = "id,text,timestamp,hidden,from,replies{from}";
+      const { json, percent } = await call(`/${encodeURIComponent(mediaId)}/comments`, { fields, limit: "50", ...(after && { after }) });
+      return {
+        comments: list(json?.data)
+          .filter((c) => str(c?.id) && str(c.from?.id) && !Number.isNaN(Date.parse(c.timestamp)))
+          .map((c) => ({
+            id: c.id as string,
+            at: new Date(c.timestamp),
+            personId: c.from.id as string,
+            username: str(c.from.username) || null,
+            text: str(c.text),
+            hidden: c.hidden === true,
+            answered: list(c.replies?.data).some((r) => r?.from?.id === o.accountId),
+          })),
+        after: json?.paging?.next ? str(json.paging.cursors?.after) : "",
+        percent,
+      };
+    },
     /** An undefined "follows" means Meta didn't say, which is not the same as "not following". */
     async person(personId: string): Promise<{ follows?: boolean; username?: string; percent: number }> {
       const { json, percent } = await call(`/${encodeURIComponent(personId)}`, { fields: "username,is_user_follow_business" });

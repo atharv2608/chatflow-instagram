@@ -58,6 +58,9 @@ export async function deletePerson(db: Db, input: string, now = new Date()): Pro
       .where(and(theirs, eq(messages.status, "sending"), gt(messages.startedAt, new Date(now.getTime() - 90_000))))
       .limit(1);
     if (sending) return "busy"; // its result would write their IDs back
+    // We're about to forget which comments were theirs, so never look back past this moment for missed ones.
+    const mine = tx.select({ id: runs.accountId }).from(runs).where(theirs);
+    await tx.update(automations).set({ liveSince: now }).where(and(inArray(automations.accountId, mine), eq(automations.status, "live")));
     return forget(tx, theirs, 100_000);
   });
 }

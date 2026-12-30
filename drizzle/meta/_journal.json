@@ -43,6 +43,13 @@
       "when": 1798642731749,
       "tag": "0005_unfollows",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798645064836,
+      "tag": "0006_sweep",
+      "breakpoints": true
     }
   ]
 }

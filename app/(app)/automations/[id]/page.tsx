@@ -8,7 +8,7 @@ import { db, listAccounts, requireOwner } from "@/lib/server";
 import { DailyChart } from "../../daily-chart";
 import { People } from "../../people";
 import { Refresh } from "../../refresh";
-import { Funnel, RangePicker } from "../../stats";
+import { Funnel, Missed, RangePicker } from "../../stats";
 import { StatusBadge } from "../../status";
 import { Thumb } from "../../thumb";
 import { RowActions } from "../row-actions";
@@ -55,6 +55,7 @@ export default async function AutomationPage({ params, searchParams }: PageProps
           <h2 className="mb-4 text-sm font-medium">How far people got</h2>
           <Funnel t={totals} showFollow={d.followMode === "require"} showClick={Boolean(d.linkUrl) || totals.clicked > 0} />
           {totals.followed > 0 && <p className="mt-4 border-t pt-4 text-sm">Still following: <strong className="font-medium tabular-nums">{formatNumber(totals.followed - totals.unfollowed)} of {formatNumber(totals.followed)}</strong></p>}
+          {totals.missed > 0 && <div className="mt-4 border-t pt-4"><Missed t={totals} /></div>}
         </section>
         <section className="card p-5"><DailyChart days={daily} /></section>
       </div>

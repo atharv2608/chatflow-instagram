@@ -33,7 +33,7 @@ export default async function PrivacyPage() {
           <li>When you started, tapped a button, received the content and opened its link.</li>
           <li>Whether you followed {name ? `@${name}` : "the account"} when ChatFlow checked, and whether you still did when it checked again in the 30 days after, because some content is for followers.</li>
         </ul>
-        <p>Your comments and messages are read once to look for the keyword, and are not saved by ChatFlow. They stay on Instagram as usual.</p>
+        <p>Your comments and messages are read only to look for the keyword, and are not saved by ChatFlow. They stay on Instagram as usual.</p>
       </Part>
 
       <Part title="What it is used for">

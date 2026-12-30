@@ -35,6 +35,17 @@ export function Tiles({ t }: { t: Totals }) {
   );
 }
 
+/** Comments Instagram never told us about, which lib/sweep.ts found. */
+export function Missed({ t }: { t: Totals }) {
+  return (
+    <p className="text-sm">
+      Missed by Instagram, found by ChatFlow: <strong className="font-medium tabular-nums">{formatNumber(t.missed)}</strong>
+      {t.missed > 0 && <> · Sent a DM: <strong className="font-medium tabular-nums">{formatNumber(t.missedSent)} of {formatNumber(t.missed)}</strong></>}
+      <span className="mt-0.5 block text-xs text-muted">Instagram doesn’t notify ChatFlow about every comment, so it also checks your posts about every 15 minutes.</span>
+    </p>
+  );
+}
+
 /** How far people got. Bars share one scale: everyone who started. */
 export function Funnel({ t, showFollow, showClick }: { t: Totals; showFollow: boolean; showClick: boolean }) {
   const steps = [

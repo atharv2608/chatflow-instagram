@@ -26,6 +26,7 @@ const liveAutomations = async (db: Db, accountId: string) =>
         keywords: automations.keywords,
         excluded: automations.excluded,
         dmKeyword: automations.dmKeyword,
+        liveSince: automations.liveSince,
       })
       .from(automations)
       .innerJoin(automationVersions, eq(automationVersions.id, automations.versionId))
@@ -49,9 +50,10 @@ export function matchComment(live: Automation[], mediaIds: string[], text: strin
 
 /**
  * Saves the work a batch of one account's events creates, all or nothing. Message text is used for matching
- * and never saved. Returns true if a worker should be woken.
+ * and never saved. Returns true if a worker should be woken. Late means we went looking for these comments: any from
+ * before the automation went live are left alone.
  */
-export async function ingest(db: Db, accountId: string, batch: MetaEvent[], now: Date): Promise<boolean> {
+export async function ingest(db: Db, accountId: string, batch: MetaEvent[], now: Date, { late = false } = {}): Promise<boolean> {
   for (const e of batch) if (e.type === "echo") await confirmEcho(db, accountId, e, now);
   const incoming = batch.filter((e) => e.type !== "echo");
   if (!incoming.length) return false;
@@ -59,7 +61,7 @@ export async function ingest(db: Db, accountId: string, batch: MetaEvent[], now:
   const live = incoming.some((e) => e.type !== "tap") ? await liveAutomations(db, accountId) : [];
   const matched = incoming.flatMap((e) => {
     const a = e.type === "comment" ? matchComment(live, e.mediaIds, e.text) : undefined;
-    return e.type === "comment" && a ? [{ ...e, a }] : [];
+    return e.type === "comment" && a && (!late || (a.liveSince && e.at >= a.liveSince)) ? [{ ...e, a }] : [];
   });
 
   const unreachable = matched.length
@@ -98,6 +100,7 @@ export async function ingest(db: Db, accountId: string, batch: MetaEvent[], now:
             personId: c.personId,
             username: c.username,
             commentId: c.commentId,
+            missed: late,
             startedAt: c.at,
           })),
         )

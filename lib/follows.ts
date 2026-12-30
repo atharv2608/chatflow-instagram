@@ -16,16 +16,20 @@ export function nextCheck(followedAt: Date, now: Date) {
   return at ? new Date(at) : null;
 }
 
+/** If Instagram has stopped or slowed this account, only messages should use what's left. */
+export async function isHeld(db: Deps["db"], accountId: string, now: Date) {
+  const [stopped] = await db.select({ id: settings.accountId }).from(settings).where(and(eq(settings.accountId, accountId), isNotNull(settings.pauseReason)));
+  const [held] = await db.select({ name: lanes.name }).from(lanes).where(and(eq(lanes.accountId, accountId), gt(lanes.blockedUntil, now))).limit(1);
+  return Boolean(stopped || held);
+}
+
 /** Asks Instagram whether one account's confirmed followers still follow. Sends nothing. Anything left over waits for the next run. */
 export async function checkFollows(d: Pick<Deps, "db" | "accountId" | "meta" | "now">): Promise<void> {
   const { db, accountId } = d;
   const clock = d.now ?? (() => new Date());
   const stopAt = Date.now() + BUDGET_MS;
 
-  // If Instagram has stopped or slowed this account, don't add to it.
-  const [stopped] = await db.select({ id: settings.accountId }).from(settings).where(and(eq(settings.accountId, accountId), isNotNull(settings.pauseReason)));
-  const [held] = await db.select({ name: lanes.name }).from(lanes).where(and(eq(lanes.accountId, accountId), gt(lanes.blockedUntil, clock()))).limit(1);
-  if (stopped || held) return;
+  if (await isHeld(db, accountId, clock())) return;
 
   while (Date.now() < stopAt) {
     const now = clock();

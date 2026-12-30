@@ -188,6 +188,7 @@ Webhook ──► lib/ingest.ts ──► runs + messages (Postgres) ──► q
 ```
 
 - **All state is in Postgres.** The queue only says "there may be work". A schedule says the same every 15 minutes, in case a wake-up is lost.
+- **Missed comments are picked up.** Instagram doesn't send a notification for every comment. On the same schedule, `lib/sweep.ts` reads the comments on the posts your live automations use, and starts any that were missed since the automation went live, up to 7 days back.
 - **Each row in `messages` is one attempt.** The worker reserves a row before it calls Meta, and a retry adds a row.
 - **A new database starts paused** (`settings.paused`). Nothing is sent until that's turned off.
 - **Without the Instagram settings, it's off:** the webhook answers 404 and the worker does nothing.

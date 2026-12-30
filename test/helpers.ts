@@ -55,6 +55,8 @@ export function fakeInstagram(clock: { now: Date }) {
     follows: new Map<string, boolean | "error">(),
     headers: {} as Record<string, string>,
     username: undefined as string | undefined,
+    comments: {} as Record<string, object[]>, // by post, newest first
+    posts: [] as object[],
     fault: (_path: string, _text: string): Fault | undefined => undefined,
   };
   const replied = new Set<string>();
@@ -74,6 +76,13 @@ export function fakeInstagram(clock: { now: Date }) {
     if (fault === "timeout") throw new DOMException("x", "TimeoutError");
     if (fault && typeof fault === "object") return error(fault);
 
+    const [, id, edge] = url.pathname.split("/");
+    if (!body && (edge === "comments" || edge === "media")) {
+      const all = edge === "media" ? state.posts : (state.comments[id!] ?? []);
+      const from = Number(url.searchParams.get("after"));
+      const to = from + Number(url.searchParams.get("limit"));
+      return Response.json({ data: all.slice(from, to), paging: { cursors: { after: String(to) }, ...(to < all.length && { next: "x" }) } }, { headers: state.headers });
+    }
     if (!body) {
       const follows = state.follows.get(url.pathname.slice(1)) ?? false;
       return follows === "error" ? error({ status: 400, code: 230 }) : Response.json({ is_user_follow_business: follows, username: state.username }, { headers: state.headers });

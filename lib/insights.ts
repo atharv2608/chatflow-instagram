@@ -26,6 +26,8 @@ const totals = {
   clicked: count(runs.clickedAt),
   failed: count(runs.failedAt),
   fromComments: sql<number>`count(*) filter (where ${runs.source} = 'comment')`.mapWith(Number),
+  missed: sql<number>`count(*) filter (where ${runs.missed})`.mapWith(Number),
+  missedSent: sql<number>`count(${runs.firstDmAt}) filter (where ${runs.missed})`.mapWith(Number),
   // The click rate only makes sense for people who were sent a link.
   withLink: sql<number>`count(${runs.deliveredAt}) filter (where ${automationVersions.linkUrl} is not null)`.mapWith(Number),
 };
@@ -102,6 +104,7 @@ const FILTERS = {
   new_follower: and(isNotNull(runs.followedAt), isNotNull(runs.promptedAt), isNull(runs.unfollowedAt)),
   following: and(isNotNull(runs.followedAt), isNull(runs.promptedAt), isNull(runs.unfollowedAt)),
   unfollowed: isNotNull(runs.unfollowedAt),
+  missed: eq(runs.missed, true),
   ...STATES,
 } satisfies Record<string, SQL | undefined>;
 export type RunFilter = keyof typeof FILTERS;

@@ -5,7 +5,7 @@ import { currentAccount, db, instagram, requireOwner } from "@/lib/server";
 import { Attention } from "./attention";
 import { DailyChart } from "./daily-chart";
 import { Refresh } from "./refresh";
-import { RangePicker, Tiles } from "./stats";
+import { Missed, RangePicker, Tiles } from "./stats";
 import { StatusBadge } from "./status";
 import { Thumb } from "./thumb";
 
@@ -29,6 +29,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
       </div>
       <Attention health={health} connected={instagram !== null} />
       <Tiles t={totals} />
+      <div className="card mt-3 p-4"><Missed t={totals} /></div>
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section className="card p-5"><DailyChart days={daily} /></section>
         <section className="card p-5">
