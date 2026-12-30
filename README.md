@@ -1,28 +1,161 @@
 # ChatFlow
 
-When someone comments a keyword on your Instagram Reel, ChatFlow DMs them a button, checks that they follow you, and sends them your content. It uses only Meta's official API.
+When someone comments a keyword on your Instagram Reel, ChatFlow DMs them a button, checks that they follow you, and sends them your content. You build and track everything in a web app. It uses only Meta's official API.
 
-**Status:** live since 30 December 2026 at https://your-app.vercel.app. Only the owner can sign in.
-
-The old test server (`server.mjs`) isn't used any more. It stays until the first week is over, in case we need to go back.
+Each copy serves **one owner and one Instagram account**, so everyone who uses it sets up their own.
 
 | Doc | Read it for |
 |---|---|
-| [docs/meta-setup.md](docs/meta-setup.md) | Setting up the Meta app, token, tunnel and webhooks from scratch |
-| [docs/meta-api-findings.md](docs/meta-api-findings.md) | What the API really does, request formats and limits |
-| [PRD.md](PRD.md) | Product scope and roadmap |
-| [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | The approved plan for the hosted web app |
+| [docs/meta-setup.md](docs/meta-setup.md) | Setting up the Meta app and token, with every click |
 | [docs/if-a-secret-leaks.md](docs/if-a-secret-leaks.md) | What to do, in order, if a token or password gets out |
+| [docs/meta-api-findings.md](docs/meta-api-findings.md) | What the API really does, request formats and limits |
+| [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Design, limits and security of the web app |
+| [PRD.md](PRD.md) | Product scope and roadmap |
 
-## Web app
+## Set up your own copy
 
-Copy `.env.example` to `.env.local`, fill it in, then:
+No code changes are needed if you're in India. Anywhere else, see [Outside India](#outside-india) before step 6.
+
+**You need:**
+
+- Node.js 22
+- A public Instagram **Business or Creator** account, and a second account for testing
+- Free accounts on [GitHub](https://github.com), [Supabase](https://supabase.com), [Google Cloud](https://console.cloud.google.com), [Meta for Developers](https://developers.facebook.com) and [Vercel](https://vercel.com). Turn on two-step verification for all of them
+
+Vercel's free plan is for personal, non-commercial use only.
+
+### 1. Get the code
+
+Put a copy in a **private** GitHub repository of your own. Then, in its folder:
 
 ```bash
 npm ci
-npm run db:migrate    # creates the tables
-npm run dev           # http://localhost:3000
+cp .env.example .env.local
+openssl rand -base64 32      # paste the result into BETTER_AUTH_SECRET
 ```
+
+Set `OWNER_EMAIL` to the Google account you'll sign in with. Nobody else can get in.
+
+`.env.local` holds your secrets. Git ignores it. Never share it.
+
+### 2. Create the database (Supabase)
+
+1. Create a project. Choose the **Mumbai** region and turn **Data API** off.
+2. Click **Connect** and copy the **Transaction pooler** address (port 6543) into `DATABASE_URL`. Replace `[YOUR-PASSWORD]` with your database password, **including the square brackets**.
+3. Under **Database settings > SSL**, download the certificate. Open it as text and paste all of it between the quotes of `DATABASE_CA_CERT`.
+4. Create the tables:
+
+   ```bash
+   npm run db:migrate
+   ```
+
+   It should end with `Migrations applied`.
+
+### 3. Set up sign-in (Google)
+
+1. In Google Cloud, create a project and fill in the consent screen. Choose **External**.
+2. Under **Clients**, create a client of type **Web application** with these two redirect addresses. Use the address you want to have on Vercel:
+
+   ```text
+   http://localhost:3000/api/auth/callback/google
+   https://YOUR-APP.vercel.app/api/auth/callback/google
+   ```
+
+3. Copy the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+
+**Check:** run `npm run dev`, open http://localhost:3000 and sign in. You should see Home, with "Instagram isn't connected yet".
+
+### 4. Connect Instagram (Meta)
+
+This is the longest step.
+
+1. Follow sections 1 to 3 of [docs/meta-setup.md](docs/meta-setup.md) to create the app and get a token. Skip the rest of that guide for now.
+2. In `.env.local`, remove the `#` in front of these four and fill them in:
+
+   | Name | Value |
+   |---|---|
+   | `IG_ACCESS_TOKEN` | The token you just created |
+   | `META_APP_SECRET` | Meta app > **App settings > Basic > App secret** |
+   | `WEBHOOK_VERIFY_TOKEN` | Any random text: `openssl rand -hex 32` |
+   | `IG_ACCOUNT_ID` | The `id` that this command prints: |
+
+   ```bash
+   node --env-file=.env.local -e 'fetch("https://graph.facebook.com/v27.0/me/assigned_instagram_accounts?fields=id,username",{headers:{Authorization:"Bearer "+process.env.IG_ACCESS_TOKEN}}).then(r=>r.json()).then(j=>console.log(j.data??j.error.message))'
+   ```
+
+**Leave `IG_TOKEN_VERSION` out on your computer.** It's the switch that makes a copy receive and send. Only the live site should have it.
+
+**Check:** restart `npm run dev` and open **Automations > New Automation**. Your real Reels should appear.
+
+### 5. Put it online (Vercel)
+
+1. In Vercel, import your GitHub repository. Before you deploy, open **Environment Variables** and add all 12 from [the list below](#environment-variables). You can paste the contents of `.env.local` in one go, then change or add these three:
+
+   | Name | Value on Vercel |
+   |---|---|
+   | `BETTER_AUTH_URL` | `https://YOUR-APP.vercel.app`, with no slash at the end |
+   | `BETTER_AUTH_SECRET` | A new one, not the one from your computer |
+   | `IG_TOKEN_VERSION` | `1` |
+
+2. Deploy.
+3. Look up your real address under **Settings > Domains**. If it isn't the one you used, correct `BETTER_AUTH_URL` and Google's redirect address, then redeploy.
+
+**Check:** open your address and sign in. **Settings** should say that Instagram is **Connected** and that everything is paused.
+
+### 6. Point Instagram at your site (Meta)
+
+1. In your Meta app, under **3. Configure webhooks**, enter:
+   - **Callback URL:** `https://YOUR-APP.vercel.app/api/webhooks/instagram`
+   - **Verify token:** your `WEBHOOK_VERIFY_TOKEN`
+2. Click **Verify and save**, then subscribe to `comments`, `messages` and `messaging_postbacks`.
+3. Under **2. Generate access tokens**, turn on **Webhook Subscription** for your account. Without it, nothing arrives.
+4. Under **App settings > Basic**, set the privacy policy address to `https://YOUR-APP.vercel.app/privacy`. The page shows your Instagram username by itself. Read it once: it makes promises in your name.
+
+### 7. Go live
+
+1. Create an automation, choose a Reel and a keyword, and press **Go Live**.
+2. In **Settings**, press **Turn Sending On**. **From now on, real people get real DMs.**
+3. From your second account, which shouldn't follow you yet, comment the keyword. Look in **Message requests** too.
+4. Watch it arrive in **Activity**.
+
+To stop everything at any time: **Settings > Pause Everything**.
+
+### Environment variables
+
+| Name | What it is |
+|---|---|
+| `BETTER_AUTH_URL` | Address of the app. On your computer: `http://localhost:3000` |
+| `BETTER_AUTH_SECRET` | Random, 32 characters or more. Different on your computer and on Vercel |
+| `OWNER_EMAIL` | The only Google account that can sign in |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From Google Cloud |
+| `DATABASE_URL` | Supabase's transaction pooler address, port 6543 |
+| `DATABASE_CA_CERT` | Supabase's SSL certificate, all of it |
+| `IG_ACCESS_TOKEN` | Lets ChatFlow act for your Instagram account |
+| `IG_ACCOUNT_ID` | Your Instagram account's ID, numbers only |
+| `IG_TOKEN_VERSION` | Start at `1` and raise it by one with every new token. Live site only |
+| `META_APP_SECRET` | Proves that events come from Meta |
+| `WEBHOOK_VERIFY_TOKEN` | Random, 16 characters or more. Meta needs the same one |
+
+`APP_URL` is optional. It's only for sending from your own computer: the public address that link buttons in DMs should use.
+
+### Outside India
+
+- **Time zone:** change `TIME_ZONE` in `lib/format.ts` and `INDIA` in `lib/insights.ts`. The second is a fixed number of hours, so it isn't right for places with daylight saving time.
+- **Region:** choose a Supabase region near you, and set `regions` in `vercel.json` to the [Vercel region](https://vercel.com/docs/regions) closest to it.
+
+### If something doesn't work
+
+| Problem | Likely cause |
+|---|---|
+| Google says `redirect_uri_mismatch` | The redirect address in Google differs from `BETTER_AUTH_URL` + `/api/auth/callback/google` |
+| "You weren't signed in" | That Google account isn't the `OWNER_EMAIL` |
+| Meta can't verify the callback URL | One of the five Instagram values is missing on Vercel, or you didn't redeploy after adding it |
+| Comments don't show up in Activity | **Webhook Subscription** is off, the keyword or Reel doesn't match, or you commented from your own account |
+| They show up, but no DM goes out | Sending is paused. Look at **Settings** and at **Needs attention** on Home |
+
+## Develop
+
+`npm run dev` starts the app at http://localhost:3000. It uses the database in `.env.local`, so if that's the live one, your changes are live too.
 
 | Command | What it does |
 |---|---|
@@ -44,110 +177,3 @@ Webhook ──► lib/ingest.ts ──► runs + messages (Postgres) ──► q
 - **Without the Instagram settings, it's off:** the webhook answers 404 and the worker does nothing.
 
 Every page, query and Server Action must call `requireOwner()` from `lib/server.ts` first.
-
-The test server also uses port 3000, so stop one before starting the other.
-
-## Run the test server
-
-You need Node.js 22.13 or later (tested on 22.17) and a completed [Meta setup](docs/meta-setup.md). It needs no packages.
-
-```bash
-node --env-file=.env server.mjs     # terminal 1
-ngrok http 127.0.0.1:3000           # terminal 2
-```
-
-At startup it prints the connected account and what it will reply to. **It sends real DMs** once `TEST_MEDIA_ID` is set; without it, it only logs.
-
-Restart the server after changing `.env` or `resource.txt`.
-
-## Settings
-
-| `.env` name | Required | Purpose |
-|---|---|---|
-| `IG_ACCESS_TOKEN` | Yes | Lets the server act for your Instagram account |
-| `META_APP_SECRET` | Yes | Checks that events really come from Meta |
-| `WEBHOOK_VERIFY_TOKEN` | Yes | Proves to Meta that you own the webhook URL |
-| `TEST_MEDIA_ID` | No | The only Reel it replies on. Unset means log only |
-| `TEST_KEYWORD` | No | One word that triggers a reply, in any letter case. Default `CFTEST` |
-| `PORT` | No | Default `3000` |
-
-The delivered message is the content of [resource.txt](resource.txt), up to 1,000 bytes. The server won't start if it is empty or longer.
-
-## How it works
-
-```text
-Comment on the Reel
-   │  comments webhook
-   ▼
-Check signature ► save event ► answer 200 ► right Reel, keyword, not handled before?
-   │
-   ▼
-Private reply: "Tap below and I'll send you the list"  [Send me the list]
-   │  messaging_postbacks webhook (or messages, if they type instead)
-   ▼
-Do they follow you?
-   ├─ yes ──────────► send resource.txt, done
-   ├─ no ───────────► "Follow me, then tap below"  [I'm following now] ──► check again
-   └─ can't check ──► "Please reply YES and I'll try again" ─────────────► check again
-```
-
-- **Only commenters who got a private reply are ever answered.** Other DMs are ignored.
-- **Duplicates are safe.** Meta can deliver an event twice, so each comment and message ID is handled once.
-- **If Meta refuses the button,** the server sends a "Reply YES" text instead.
-
-### Three secrets, three jobs
-
-| Direction | Check |
-|---|---|
-| Meta verifies your URL, at setup | Meta sends `hub.verify_token` and a challenge. The server returns the challenge only if the token matches. |
-| Meta sends you an event | The server computes an HMAC-SHA256 of the raw body with the app secret and compares it with `X-Hub-Signature-256`. A mismatch gets a 401. |
-| You call Meta | The access token goes in the `Authorization` header. |
-
-### Why ngrok
-
-Meta needs a public HTTPS address, but the server listens only on your own machine. ngrok opens an outgoing connection and forwards requests back through it. It is for development only.
-
-## Test the test server
-
-```bash
-node test.mjs
-```
-
-This runs the real server against a fake Meta API, so it never sends anything.
-
-## Reading the log
-
-| Line | Meaning |
-|---|---|
-| `WEBHOOK VERIFY ok` | Meta, or a manual check, passed the handshake |
-| `COMMENT from …` | A comment arrived. A reply follows only if it matches |
-| `PRIVATE REPLY ok` | The first DM was sent |
-| `BUTTON REPLY refused, trying text` | Meta rejected the button, so text is being tried |
-| `BUTTON TAP` / `DM` | The person responded |
-| `FOLLOWER CHECK: true / false / unavailable` | Result of the follow check |
-| `RESOURCE DELIVERED` | Finished |
-| `REJECTED: bad signature` | The request wasn't signed with your app secret |
-| `FAILED …` | A send or lookup failed and **won't be retried**. Answer that person by hand |
-
-If no events arrive, check that ngrok is running, that the fields are subscribed, and that **Webhook Subscription** is on for your account.
-
-## Current limits
-
-- One Reel and one keyword at a time.
-- Failed sends are not retried.
-- An event saved just before a crash is not picked up again.
-- It works only while your computer, the server and ngrok are running.
-
-## Privacy
-
-- `spike.db` stores every raw event, **including the text of all DMs sent to the account**, not just test messages. Delete it when you no longer need it. That also clears the record of who has been handled.
-- `.env` and `spike.db` are listed in `.gitignore`. Never commit or share them.
-
-## Files
-
-| File | Purpose |
-|---|---|
-| `server.mjs` | The server |
-| `test.mjs` | Self-check |
-| `resource.txt` | The message people receive |
-| `docs/PRD-v2.0-original.md` | The PRD before testing |
