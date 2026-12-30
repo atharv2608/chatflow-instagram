@@ -145,7 +145,7 @@ test("old sign-in records go, current ones stay", async () => {
 test("the export has everything except sign-in records", async () => {
   await twoPeople();
   const data = await exportAll(t.db, t.clock.now);
-  expect(Object.keys(data)).toEqual(["exportedAt", "automations", "versions", "people", "posts"]);
+  expect(Object.keys(data)).toEqual(["exportedAt", "automations", "versions", "people", "posts", "defaults"]);
   expect([data.automations.length, data.versions.length, data.people.length]).toEqual([1, 1, 2]);
   expect(await t.db.select().from(runs).where(eq(runs.username, "bob"))).toHaveLength(1); // reading changes nothing
 });

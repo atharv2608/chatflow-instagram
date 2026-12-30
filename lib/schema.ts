@@ -3,6 +3,7 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  check,
   index,
   integer,
   pgTable,
@@ -121,6 +122,21 @@ export const automationVersions = pgTable("automation_versions", {
   publicReplies: text("public_replies").array().notNull().default([]),
   createdAt: created(),
 }).enableRLS();
+
+/** One row: the texts a new automation starts with. The starting texts are copied, so a change here never touches existing ones. */
+export const defaults = pgTable(
+  "defaults",
+  {
+    id: boolean("id").primaryKey().default(true),
+    publicReplies: text("public_replies").array().notNull(),
+    firstText: text("first_text").notNull(),
+    buttonLabel: text("button_label").notNull(),
+    followMode: text("follow_mode", { enum: ["require", "ask", "off"] }).notNull(),
+    followText: text("follow_text").notNull(),
+    followLabel: text("follow_label").notNull(),
+  },
+  (t) => [check("defaults_one_row", sql`${t.id}`)],
+).enableRLS();
 
 /** Each account's Reels and posts, for the picker. */
 export const media = pgTable("media", {

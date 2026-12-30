@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, lt, ne, notExists, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "./ingest";
-import { automations, automationVersions, media, messages, rateLimit, runs, session, verification } from "./schema";
+import { automations, automationVersions, defaults, media, messages, rateLimit, runs, session, verification } from "./schema";
 
 const DAY = 86_400_000;
 export const KEEP_DAYS = 90;
@@ -70,5 +70,6 @@ export async function exportAll(db: Db, now: Date) {
     versions: await db.select().from(automationVersions),
     people: await db.select().from(runs),
     posts: await db.select().from(media),
+    defaults: await db.select().from(defaults),
   };
 }

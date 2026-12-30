@@ -80,6 +80,12 @@ export default async function SettingsPage() {
         />
       </Group>
 
+      <Group title="New automations">
+        <Row title="Default texts" text="The replies under comments, first DM and follow step that every new automation starts with, in all your accounts.">
+          <Link href="/settings/defaults" className="btn">Edit</Link>
+        </Row>
+      </Group>
+
       <Group title="Data">
         <Row title="Export everything" text="Automations, people and results of every account in one file. The free database plan has no backups, so save a copy now and then. It contains people’s usernames, so keep it private, and delete old copies when someone asks for their data to be deleted.">
           <a href="/settings/export" download className="btn">Download</a>

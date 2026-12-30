@@ -2,52 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import type { Draft, Errors, Status } from "@/lib/automations";
 import { formatDay } from "@/lib/format";
-import { bytes, LIMITS } from "@/lib/text";
+import { LIMITS } from "@/lib/text";
 import { Icon } from "../../icons";
 import { StatusBadge } from "../status";
 import { Thumb } from "../thumb";
 import { refreshMedia, save } from "./actions";
+import { ariaFor, Choice, type Fields, LineField, Problem, Step, TextField, TextSteps } from "./fields";
 import { Phone } from "./phone";
 import { TagInput } from "./tag-input";
 
 export type Post = { id: string; type: string; caption: string; thumbnailUrl: string | null; postedAt: Date };
-
-function Step({ n, title, hint, children }: { n: number; title: string; hint?: string; children: ReactNode }) {
-  return (
-    <section className="card p-5">
-      <h2 className="flex items-center gap-2.5 font-medium">
-        <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent-ink">{n}</span>
-        {title}
-      </h2>
-      {hint && <p className="mt-1 ml-8.5 text-sm text-muted">{hint}</p>}
-      <div className="mt-4 space-y-4">{children}</div>
-    </section>
-  );
-}
-
-const Problem = ({ id, children }: { id: string; children?: string }) => (children ? <p id={id} className="mt-1.5 text-sm text-bad">{children}</p> : null);
-
-/** Radio buttons that look like cards. */
-function Choice<T extends string | boolean>({ name, label, value, options, onChange }: {
-  name: string; label: string; value: T; options: { value: T; title: string; text: string }[]; onChange: (value: T) => void;
-}) {
-  return (
-    <fieldset>
-      <legend className="sr-only">{label}</legend>
-      <div className="grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]">
-        {options.map((o) => (
-          <label key={String(o.value)} className="flex gap-2.5 rounded-lg border p-3 text-sm hover:bg-page has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent">
-            <input type="radio" name={name} checked={value === o.value} onChange={() => onChange(o.value)} className="mt-0.5 shrink-0 accent-[var(--accent)] outline-none" />
-            <span><span className="block font-medium">{o.title}</span><span className="text-muted">{o.text}</span></span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
 
 export function Editor({ target, accountId, status, initial, posts: firstPosts, stale }: { target: { id: string } | { accountId: string }; accountId: string; status: Status; initial: Draft; posts: Post[]; stale: boolean }) {
   const router = useRouter();
@@ -112,29 +79,8 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
       }
     });
 
-  const aria = (key: keyof Draft) => ({ "aria-invalid": Boolean(errors[key]), "aria-describedby": errors[key] ? `${key}-error` : undefined });
-
-  const textField = (key: "firstText" | "followText" | "contentText", label: string, limit: { max: number; inBytes?: boolean }, rows = 3) => {
-    const used = limit.inBytes ? bytes(d[key]) : d[key].length;
-    return (
-      <div>
-        <div className="mb-1.5 flex justify-between gap-3 text-sm">
-          <label htmlFor={key} className="font-medium">{label}</label>
-          <span className={`tabular-nums ${used > limit.max ? "font-medium text-bad" : "text-muted"}`}>{used}/{limit.max}{limit.inBytes && " bytes"}</span>
-        </div>
-        <textarea id={key} name={key} rows={rows} value={d[key]} onChange={(e) => set(key, e.target.value)} className="field field-sizing-content min-h-20" autoComplete="off" {...aria(key)} />
-        <Problem id={`${key}-error`}>{errors[key]}</Problem>
-      </div>
-    );
-  };
-  const lineField = (key: "buttonLabel" | "followLabel" | "linkLabel" | "linkUrl", label: string, max: number, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <div>
-      <label htmlFor={key} className="mb-1.5 block text-sm font-medium">{label}</label>
-      <input id={key} name={key} value={d[key]} maxLength={max} onChange={(e) => set(key, e.target.value)} className="field" autoComplete="off" {...props} {...aria(key)} />
-      <Problem id={`${key}-error`}>{errors[key]}</Problem>
-    </div>
-  );
-
+  const fields: Fields = { d, set, errors };
+  const aria = (key: keyof Draft) => ariaFor(fields, key);
   const chosen = posts.find((p) => p.id === d.mediaId);
   const live = status === "live";
 
@@ -231,41 +177,12 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
             </details>
           </Step>
 
-          <Step n={3} title="Reply under the comment" hint="Optional. It’s posted after the DM goes out. With more than one, each person gets a random pick.">
-            {d.publicReplies.map((reply, i) => (
-              <div key={i} className="flex gap-2">
-                <input aria-label={`Public reply ${i + 1}`} name={`reply-${i}`} value={reply} maxLength={LIMITS.reply} autoComplete="off" placeholder="Check your DMs…" className="field" onChange={(e) => set("publicReplies", d.publicReplies.map((r, j) => (j === i ? e.target.value : r)))} />
-                <button type="button" aria-label={`Remove public reply ${i + 1}`} className="btn p-2" onClick={() => set("publicReplies", d.publicReplies.filter((_, j) => j !== i))}><Icon name="close" size={16} /></button>
-              </div>
-            ))}
-            {d.publicReplies.length < LIMITS.replies && (
-              <button type="button" className="btn" onClick={() => set("publicReplies", [...d.publicReplies, ""])}><Icon name="plus" size={16} />Add Public Reply</button>
-            )}
-          </Step>
-
-          <Step n={4} title="First DM" hint="Instagram allows one DM per comment until the person answers, so this one needs a button.">
-            {textField("firstText", "Message", { max: LIMITS.buttonText })}
-            {lineField("buttonLabel", "Button", LIMITS.label)}
-          </Step>
-
-          <Step n={5} title="Follow step">
-            <Choice
-              name="followMode" label="Follow step" value={d.followMode} onChange={(v) => set("followMode", v)}
-              options={[
-                { value: "require", title: "Require", text: "They must follow first" },
-                { value: "ask", title: "Ask", text: "Deliver, then ask" },
-                { value: "off", title: "Off", text: "Don’t mention it" },
-              ]}
-            />
-            {d.followMode === "require" && <p className="text-sm text-muted">Requiring a follow may go against Instagram’s spam policy. “Ask” is safer.</p>}
-            {d.followMode !== "off" && textField("followText", "Message to people who don’t follow you", { max: LIMITS.buttonText })}
-            {d.followMode === "require" && lineField("followLabel", "Button", LIMITS.label)}
-          </Step>
+          <TextSteps from={3} {...fields} />
 
           <Step n={6} title="What they get">
-            {textField("contentText", "Message", d.linkUrl ? { max: LIMITS.buttonText } : { max: LIMITS.textBytes, inBytes: true }, 6)}
-            {lineField("linkUrl", "Link button address (optional)", LIMITS.url, { type: "url", inputMode: "url", placeholder: "https://…", spellCheck: false })}
-            {d.linkUrl && lineField("linkLabel", "Link button name", LIMITS.label)}
+            <TextField {...fields} name="contentText" label="Message" max={d.linkUrl ? LIMITS.buttonText : LIMITS.textBytes} inBytes={!d.linkUrl} rows={6} />
+            <LineField {...fields} name="linkUrl" label="Link button address (optional)" max={LIMITS.url} type="url" inputMode="url" placeholder="https://…" spellCheck={false} />
+            {d.linkUrl && <LineField {...fields} name="linkLabel" label="Link button name" max={LIMITS.label} />}
           </Step>
         </div>
 

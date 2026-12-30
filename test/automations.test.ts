@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type Draft, duplicateAutomation, getAutomation, listAutomations, saveAutomation, setStatus } from "../lib/automations";
+import { type Draft, duplicateAutomation, getAutomation, listAutomations, newDraft, saveAutomation, saveDefaults, setStatus } from "../lib/automations";
 import { listMedia, syncMedia } from "../lib/media";
 import { automationVersions, media } from "../lib/schema";
 import { bytes } from "../lib/text";
@@ -39,6 +39,22 @@ test("a live automation can't be saved unfinished", async () => {
   const id = idOf(await create());
   expect(await saveAutomation(t.db, { id }, draft({ contentText: " " }), false)).toHaveProperty("errors.contentText");
   expect((await getAutomation(t.db, id))!.draft.contentText).toBe(VERSION.contentText);
+});
+
+test("saved default texts fill in new automations and leave existing ones alone", async () => {
+  const before = await newDraft(t.db);
+  expect(before).toMatchObject({ followMode: "require", publicReplies: [expect.any(String)] });
+  const id = idOf(await create());
+  const mine = { publicReplies: ["Sent!", " ", "Check your DMs"], firstText: "Hi!", buttonLabel: "Send it", followMode: "ask", followText: "Follow me", followLabel: "Done" };
+  expect(await saveDefaults(t.db, { ...before, ...mine, contentText: "ignored", linkUrl: "https://evil.example", name: "ignored" })).toBeNull();
+  const now = await newDraft(t.db);
+  expect(now).toEqual({ ...before, ...mine, publicReplies: ["Sent!", "Check your DMs"] });
+  expect(await saveDefaults(t.db, { ...mine, firstText: "Hello!" })).toBeNull(); // the second save replaces the first
+  expect((await newDraft(t.db)).firstText).toBe("Hello!");
+  expect(await saveDefaults(t.db, { ...mine, buttonLabel: "x".repeat(20), publicReplies: Array(6).fill("a") })).toEqual({ buttonLabel: expect.any(String), publicReplies: expect.any(String) });
+  expect(await saveDefaults(t.db, null)).toHaveProperty("form");
+  expect((await newDraft(t.db)).firstText).toBe("Hello!");
+  expect((await getAutomation(t.db, id))!.draft.firstText).toBe(VERSION.firstText);
 });
 
 test("an old sign-in can only change drafts", async () => {

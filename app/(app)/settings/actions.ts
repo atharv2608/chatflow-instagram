@@ -3,7 +3,7 @@
 import { and, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import * as z from "zod";
-import { SIGN_IN_AGAIN } from "@/lib/automations";
+import { type Errors, saveDefaults, SIGN_IN_AGAIN } from "@/lib/automations";
 import { resumeLane } from "@/lib/insights";
 import { deletePerson } from "@/lib/privacy";
 import { session as sessions, settings } from "@/lib/schema";
@@ -42,6 +42,14 @@ export async function resume(accountId: string, lane: "answers" | "first" | "pub
   wakeSoon();
   revalidatePath("/", "layout");
   return null;
+}
+
+/** Only fills in new automations. Those still need a recent sign-in to go live. */
+export async function saveDefaultTexts(input: unknown): Promise<Errors | null> {
+  await requireOwner();
+  const problems = await saveDefaults(db, input);
+  if (!problems) revalidatePath("/", "layout");
+  return problems;
 }
 
 /** Returns what happened, in words. */

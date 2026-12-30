@@ -1,7 +1,7 @@
 import { and, count, desc, eq, isNotNull, max, ne, sql } from "drizzle-orm";
 import * as z from "zod";
 import type { Db } from "./ingest";
-import { automations, automationVersions, media, runs, settings } from "./schema";
+import { automations, automationVersions, defaults, media, runs, settings } from "./schema";
 import { bytes, LIMITS as L, normalize } from "./text";
 
 export const SIGN_IN_AGAIN = "For security, this needs a sign-in from the last 24 hours. Sign out, sign in again, then retry.";
@@ -61,9 +61,13 @@ export type Saved = { id: string; errors?: undefined } | { errors: Errors };
 function parse(input: unknown, live: boolean): { data: z.output<typeof draftSchema> } | { errors: Errors } {
   const result = (live ? liveSchema : draftSchema).safeParse(input);
   if (result.success) return { data: result.data };
+  return { errors: errorsOf(result.error) };
+}
+
+function errorsOf(error: z.ZodError): Errors {
   const errors: Errors = {};
-  for (const issue of result.error.issues) errors[(issue.path[0] as keyof Draft) ?? "form"] ??= issue.message;
-  return { errors };
+  for (const issue of error.issues) errors[(issue.path[0] as keyof Draft) ?? "form"] ??= issue.message;
+  return errors;
 }
 
 /** Two live automations of one account must never compete for the same comment or DM. */
@@ -163,6 +167,41 @@ export async function getAutomation(db: Db, id: string) {
     followText: v.followText, followLabel: v.followLabel, contentText: v.contentText, linkUrl: v.linkUrl ?? "", linkLabel: v.linkLabel ?? "",
   };
   return { id: a.id, accountId: a.accountId, status: a.status, post, draft };
+}
+
+/** What a new automation starts with, until the owner saves their own texts. */
+const STARTER: Draft = {
+  name: "New automation",
+  mediaId: "",
+  anyComment: false,
+  keywords: [],
+  excluded: [],
+  dmKeyword: false,
+  publicReplies: ["Sent! Check your DMs 📩"],
+  firstText: "Hey! Tap below and I’ll send it to you.",
+  buttonLabel: "Send it to me",
+  followMode: "require",
+  followText: "Follow me first, then tap below and I’ll send it.",
+  followLabel: "I’m following now",
+  contentText: "",
+  linkUrl: "",
+  linkLabel: "Open",
+};
+
+const defaultsSchema = draftSchema.pick({ publicReplies: true, firstText: true, buttonLabel: true, followMode: true, followText: true, followLabel: true });
+
+/** A new automation, with the owner's saved texts filled in. */
+export async function newDraft(db: Db): Promise<Draft> {
+  const [row] = await db.select().from(defaults);
+  return row ? { ...STARTER, ...defaultsSchema.parse(row) } : STARTER;
+}
+
+/** Saves the texts for new automations. Blanks are allowed: they're filled in per automation, which can't go live without them. */
+export async function saveDefaults(db: Db, input: unknown): Promise<Errors | null> {
+  const parsed = defaultsSchema.safeParse(input); // keeps only the six fields above
+  if (!parsed.success) return errorsOf(parsed.error);
+  await db.insert(defaults).values(parsed.data).onConflictDoUpdate({ target: defaults.id, set: parsed.data });
+  return null;
 }
 
 /** Going live from the list runs the same checks as the editor. */
