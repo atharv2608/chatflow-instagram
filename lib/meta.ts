@@ -174,10 +174,10 @@ export function metaClient(o: { url: string; token: string; secret: string; acco
       const { json, percent } = await call(`/${encodeURIComponent(commentId)}/replies`, {}, { message });
       return { metaId: str(json?.id) || null, recipientId: null, percent };
     },
-    /** The connected account's own username. */
-    async username() {
-      const { json } = await call(`/${o.accountId}`, { fields: "username" });
-      return str(json?.username) || null;
+    /** The connected account's own name and picture. */
+    async profile() {
+      const { json } = await call(`/${o.accountId}`, { fields: "username,profile_picture_url" });
+      return { username: str(json?.username) || null, pictureUrl: str(json?.profile_picture_url) || null };
     },
     /** The newest Reels and posts, up to 200. */
     async media() {

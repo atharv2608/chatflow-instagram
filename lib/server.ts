@@ -69,12 +69,12 @@ export function ownAccount(id: unknown) {
   return account;
 }
 
-/** The accounts with their names. A new one has no name until the worker has run once. */
+/** The accounts with their names and pictures. A new one has no name until the worker has run once. */
 export const listAccounts = cache(async () => {
-  const rows = await db.select({ id: settings.accountId, username: settings.username, stopped: isNotNull(settings.pauseReason) }).from(settings);
+  const rows = await db.select({ id: settings.accountId, username: settings.username, pictureUrl: settings.pictureUrl, stopped: isNotNull(settings.pauseReason) }).from(settings);
   return accounts.map(({ id }, i) => {
     const row = rows.find((r) => r.id === id);
-    return { id, username: row?.username ?? null, label: row?.username ? `@${row.username}` : `Account ${i + 1}`, stopped: Boolean(row?.stopped) };
+    return { id, username: row?.username ?? null, label: row?.username ?? `Account ${i + 1}`, pictureUrl: row?.pictureUrl ?? null, stopped: Boolean(row?.stopped) };
   });
 });
 
@@ -88,13 +88,13 @@ const instagramEnv = z
   .safeParse(process.env);
 export const instagram = instagramEnv.success && accounts.length ? instagramEnv.data : null;
 
-const namedUntil = new Map<string, number>();
-/** Keeps an account's username up to date, once a day. */
-async function saveName({ id, meta }: (typeof accounts)[number]) {
-  if (Date.now() < (namedUntil.get(id) ?? 0)) return;
-  const username = await meta.username();
-  if (username) await db.update(settings).set({ username }).where(eq(settings.accountId, id));
-  namedUntil.set(id, Date.now() + 86_400_000);
+const profileUntil = new Map<string, number>();
+/** Keeps an account's name and picture up to date, once a day. */
+async function saveProfile({ id, meta }: (typeof accounts)[number]) {
+  if (Date.now() < (profileUntil.get(id) ?? 0)) return;
+  const profile = await meta.profile();
+  if (profile.username) await db.update(settings).set(profile).where(eq(settings.accountId, id));
+  profileUntil.set(id, Date.now() + 86_400_000);
 }
 
 /** Sends what's due for every account, then arranges to be called again for the rest. */
@@ -106,7 +106,7 @@ export async function runWorker() {
   const results = await Promise.allSettled(
     accounts.map(async (a) => {
       const next = await work({ db, appUrl, accountId: a.id, meta: a.meta, tokenVersion: instagram.IG_TOKEN_VERSION });
-      await saveName(a).catch((e) => console.error("username:", safeError(e)));
+      await saveProfile(a).catch((e) => console.error("profile:", safeError(e)));
       return next;
     }),
   );

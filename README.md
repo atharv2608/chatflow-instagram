@@ -133,7 +133,7 @@ For accounts that belong to you. They share the site, the database, the Meta app
    | `IG_ACCESS_TOKEN_2` | Its token |
    | `IG_ACCOUNT_ID_2` | Its ID. Use the command in step 4, with `IG_ACCESS_TOKEN_2` in place of `IG_ACCESS_TOKEN` |
 
-4. Redeploy. An account switcher appears above the menu. The name can take 15 minutes to show; until then it says "Account 2".
+4. Redeploy. An account switcher appears above the menu. The name and picture can take 15 minutes to show; until then it says "Account 2".
 5. Switch to the new account, build an automation, and press **Settings > Turn Sending On**. A new account always starts paused.
 
 The privacy page then names all your accounts, so anyone can see that they have the same owner.

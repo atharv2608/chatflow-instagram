@@ -6,6 +6,7 @@ ALTER TABLE "settings" DROP COLUMN "id";--> statement-breakpoint
 ALTER TABLE "settings" ADD COLUMN "account_id" text PRIMARY KEY DEFAULT nullif(current_setting('chatflow.account_id', true), '');--> statement-breakpoint
 ALTER TABLE "settings" ALTER COLUMN "account_id" DROP DEFAULT;--> statement-breakpoint
 ALTER TABLE "settings" ADD COLUMN "username" text;--> statement-breakpoint
+ALTER TABLE "settings" ADD COLUMN "picture_url" text;--> statement-breakpoint
 ALTER TABLE "automations" ADD COLUMN "account_id" text NOT NULL DEFAULT nullif(current_setting('chatflow.account_id', true), '');--> statement-breakpoint
 ALTER TABLE "automations" ALTER COLUMN "account_id" DROP DEFAULT;--> statement-breakpoint
 ALTER TABLE "media" ADD COLUMN "account_id" text NOT NULL DEFAULT nullif(current_setting('chatflow.account_id', true), '');--> statement-breakpoint

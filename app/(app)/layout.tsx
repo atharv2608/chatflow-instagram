@@ -15,7 +15,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const [s] = await db.select({ paused: settings.paused }).from(settings).where(eq(settings.accountId, id));
   const stopped = accounts.filter((a) => a.stopped && a.id !== id);
   return (
-    <div className="md:grid md:min-h-dvh md:grid-cols-[220px_minmax(0,1fr)]">
+    <div className="md:grid md:min-h-dvh md:grid-cols-[240px_minmax(0,1fr)]">
       <a href="#main" className="btn sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50">
         Skip to content
       </a>

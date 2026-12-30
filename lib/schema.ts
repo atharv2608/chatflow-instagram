@@ -204,6 +204,7 @@ export const messages = pgTable(
 export const settings = pgTable("settings", {
   accountId: text("account_id").primaryKey(),
   username: text("username"),
+  pictureUrl: text("picture_url"), // stops working after a few days, so it's renewed daily
   paused: boolean("paused").notNull().default(true),
   pauseReason: text("pause_reason"),
   forceAsk: boolean("force_ask").notNull().default(false), // treat Require as Ask everywhere
