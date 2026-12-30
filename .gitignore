@@ -1,0 +1,12 @@
+# secrets and private data
+.env*
+!.env.example
+*.db*
+*.pem
+
+node_modules
+.next
+.vercel
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store

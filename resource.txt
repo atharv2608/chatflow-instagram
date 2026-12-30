@@ -1,0 +1,16 @@
+6 cheezein jo maine Claude se naam lekar maangi. Apne prompt mein daal do:
+
+1. PBR materials: albedo, normal, roughness, metalness, AO maps.
+2. Baked indirect lighting, physically plausible intensities, no excessive bloom.
+3. Real-time shadows, contact shadows, soft filtering.
+4. Rigged 3D characters with skeletal animation, no mannequins.
+5. Atmosphere: dust, light shafts, subtle fog, rain through windows.
+6. First-person view: visible hands and weapon, camera bob, weapon sway.
+
+Bonus:
+- "Must not look like a default Three.js scene or flat textured boxes."
+- "Do not replace a required asset with a primitive object."
+- "Run the app, take screenshots, inspect the visual output."
+- "Find the three biggest visual shortcomings and fix them."
+
+Free assets: Poly Haven, Microsoft Rocketbox, Sketchfab.
