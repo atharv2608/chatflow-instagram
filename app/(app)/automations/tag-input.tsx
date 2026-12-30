@@ -21,9 +21,9 @@ export function TagInput({ id, value, onChange, placeholder, invalid, describedB
   return (
     <div aria-invalid={invalid || undefined} className="field flex flex-wrap items-center gap-1.5 focus-within:outline-2 focus-within:outline-accent">
       {value.map((tag) => (
-        <span key={tag} className="inline-flex max-w-full items-center gap-1 rounded-md bg-accent-soft py-1 pr-1 pl-2 text-sm font-medium text-accent-ink">
+        <span key={tag} className="tag inline-flex items-center gap-0.5 pr-0.5">
           <span className="truncate">{tag}</span>
-          <button type="button" aria-label={`Remove ${tag}`} className="rounded p-0.5 hover:bg-surface" onClick={() => onChange(value.filter((t) => t !== tag))}><Icon name="close" size={13} /></button>
+          <button type="button" aria-label={`Remove ${tag}`} className="rounded p-1 outline-offset-0! outline-current! text-muted hover:text-ink" onClick={() => onChange(value.filter((t) => t !== tag))}><Icon name="close" size={13} /></button>
         </span>
       ))}
       <input

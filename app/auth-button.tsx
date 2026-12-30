@@ -7,7 +7,7 @@ const ACTIONS = {
   signOut: { path: "sign-out", body: {}, label: "Sign Out" },
 };
 
-export function AuthButton({ action }: { action: keyof typeof ACTIONS }) {
+export function AuthButton({ action, className = "btn" }: { action: keyof typeof ACTIONS; className?: string }) {
   const { path, body, label } = ACTIONS[action];
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
 
@@ -33,7 +33,7 @@ export function AuthButton({ action }: { action: keyof typeof ACTIONS }) {
         type="button"
         onClick={run}
         disabled={state === "busy"}
-        className={action === "signIn" ? "btn btn-primary" : "btn"}
+        className={className}
       >
         {label}
       </button>

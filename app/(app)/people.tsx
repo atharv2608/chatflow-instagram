@@ -3,15 +3,18 @@ import { formatNumber } from "@/lib/format";
 import { countRuns, isRunFilter, listRuns, type RunFilter, type Scope } from "@/lib/insights";
 import { db, requireOwner } from "@/lib/server";
 import { FOLLOW_LABELS, RunsTable, STATE_LABELS } from "./runs-table";
+import { Empty } from "./status";
 
-const FILTERS: [RunFilter | "all", string][] = [
+/** Who they are, then how far they got. */
+const FILTERS: [RunFilter | "all", string][][] = [[
   ["all", "Everyone"],
   ["new_follower", "New followers"],
   ["following", FOLLOW_LABELS.following[0]],
   ["unfollowed", FOLLOW_LABELS.unfollowed[0]],
   ["missed", "Missed by Instagram"],
+], [
   ...(["follow", "sent", "delivered", "clicked", "waiting", "failed"] as const).map((s): [RunFilter, string] => [s, STATE_LABELS[s][0]]),
-];
+]];
 
 /** The list of people with its filters and pages. `keep` is what else is in the address. */
 export async function People({ scope, path, query, keep, showAutomation }: {
@@ -26,25 +29,22 @@ export async function People({ scope, path, query, keep, showAutomation }: {
 
   if (!counts.all)
     return (
-      <div className="card px-6 py-16 text-center">
-        <h2 className="font-medium">Nobody yet</h2>
-        <p className="mt-1 text-sm text-muted">When someone comments a keyword, they appear here.</p>
-      </div>
+      <div className="card"><Empty title="Nobody yet" text="When someone comments a keyword, they appear here." /></div>
     );
   return (
     <>
-      <nav aria-label="Filter people" className="mb-3 flex flex-wrap gap-1">
-        {FILTERS.filter(([f]) => counts[f] || f === filter).map(([f, label]) => {
-          const current = f === (filter ?? "all");
-          return (
-            <Link key={f} href={href(f)} scroll={false} aria-current={current ? "page" : undefined}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap ${current ? "bg-accent-soft text-accent-ink" : "text-muted hover:bg-raised hover:text-ink"}`}>
-              {label} <span className="tabular-nums opacity-70">{formatNumber(counts[f])}</span>
-            </Link>
-          );
-        })}
+      <nav aria-label="Filter people" className="mb-3 space-y-0.5">
+        {FILTERS.map((row, i) => (
+          <div key={i} className="flex flex-wrap gap-1 empty:hidden">
+            {row.filter(([f]) => counts[f] || f === filter).map(([f, label]) => (
+              <Link key={f} href={href(f)} scroll={false} aria-current={f === (filter ?? "all") ? "page" : undefined} className="chip">
+                {label} <span className="font-normal tabular-nums">{formatNumber(counts[f])}</span>
+              </Link>
+            ))}
+          </div>
+        ))}
       </nav>
-      {rows.length ? <RunsTable rows={rows} showAutomation={showAutomation} /> : <p className="card px-6 py-10 text-center text-sm text-muted">Nobody here. Try another filter.</p>}
+      {rows.length ? <div className="card"><RunsTable rows={rows} showAutomation={showAutomation} /></div> : <p className="py-10 text-center text-sm text-muted">Nobody here. Try another filter.</p>}
       {(more || page > 1) && (
         <nav aria-label="Pages" className="mt-4 flex justify-between">
           {page > 1 ? <Link href={href(filter, page - 1)} className="btn">Newer</Link> : <span />}

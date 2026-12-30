@@ -45,7 +45,7 @@ const draftSchema = z.object({
 /** What's also needed before it can go live. */
 const liveSchema = draftSchema.superRefine((a, ctx) => {
   const need = (ok: unknown, field: Field, message: string) => ok || ctx.addIssue({ code: "custom", path: field.split("."), message });
-  need(a.mediaId !== "", "mediaId", "Choose a Reel or post, or “Any post”");
+  need(a.mediaId !== "", "mediaId", "Choose a Reel or post, or “Any Reel or post”");
   need(a.anyComment || a.keywords.length, "keywords", "Add at least one keyword, or choose “Any comment”");
   need(!a.dmKeyword || (!a.anyComment && a.keywords.length), "dmKeyword", "This needs at least one keyword");
   need(a.firstText, "firstText", "Write the first message");

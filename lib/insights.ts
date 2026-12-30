@@ -28,6 +28,8 @@ const totals = {
   fromComments: sql<number>`count(*) filter (where ${runs.source} = 'comment')`.mapWith(Number),
   missed: sql<number>`count(*) filter (where ${runs.missed})`.mapWith(Number),
   missedSent: sql<number>`count(${runs.firstDmAt}) filter (where ${runs.missed})`.mapWith(Number),
+  // Matches FILTERS.new_follower.
+  newFollowers: sql<number>`count(*) filter (where ${runs.followedAt} is not null and ${runs.promptedAt} is not null and ${runs.unfollowedAt} is null)`.mapWith(Number),
   // The click rate only makes sense for people who were sent a link.
   withLink: sql<number>`count(${runs.deliveredAt}) filter (where ${automationVersions.linkUrl} is not null)`.mapWith(Number),
 };
@@ -57,7 +59,7 @@ export async function getDaily(db: Db, scope: Scope, days: Range, now: Date) {
 
 export const getTop = (db: Db, accountId: string, days: Range, now: Date) =>
   db
-    .select({ id: automations.id, name: automations.name, status: automations.status, thumbnailUrl: media.thumbnailUrl, started: count(), delivered: count(runs.deliveredAt) })
+    .select({ id: automations.id, name: automations.name, status: automations.status, thumbnailUrl: media.thumbnailUrl, keywords: automations.keywords, anyComment: automations.anyComment, started: count(), delivered: count(runs.deliveredAt) })
     .from(runs)
     .innerJoin(automations, eq(automations.id, runs.automationId))
     .leftJoin(media, eq(media.id, automations.mediaId))

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { Draft, Errors, Status } from "@/lib/automations";
@@ -10,7 +9,7 @@ import { Icon } from "../../icons";
 import { StatusBadge } from "../status";
 import { Thumb } from "../thumb";
 import { refreshMedia, save } from "./actions";
-import { ariaFor, Choice, type Fields, LinkFields, Problem, Step, TextField, TextSteps } from "./fields";
+import { ariaFor, Bar, Choice, type Fields, LinkFields, Problem, Step, TextField, TextSteps } from "./fields";
 import { Phone } from "./phone";
 import { TagInput } from "./tag-input";
 
@@ -36,13 +35,6 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
     setMessage("");
   };
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
   const refresh = () =>
     startRefresh(async () => {
       try {
@@ -64,7 +56,10 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
         if (result.errors) {
           setErrors(result.errors);
           setMessage(result.errors.form ?? "Not saved. Fix the fields marked in red.");
-          requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(div), [aria-invalid="true"] input')?.focus());
+          requestAnimationFrame(() => {
+            form.current?.querySelectorAll('[aria-invalid="true"]').forEach((el) => { const step = el.closest("details"); if (step) step.open = true; });
+            form.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(div), [aria-invalid="true"] input')?.focus();
+          });
           return;
         }
         setErrors({});
@@ -87,29 +82,28 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
 
   return (
     <form ref={form} onSubmit={(e) => { e.preventDefault(); submit(live); }}>
-      <div className="sticky top-0 z-20 -mx-4 mb-6 border-b bg-page px-4 py-3 md:-mx-8 md:px-8">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Link href={id ? `/automations/${id}` : "/automations"} aria-label="Back" className="btn border-transparent bg-transparent p-2" onClick={(e) => { if (dirty && !confirm("Leave without saving your changes?")) e.preventDefault(); }}>
-            <Icon name="back" />
-          </Link>
-          <div className="min-w-40 flex-1">
-            <input aria-label="Automation name" name="name" value={d.name} maxLength={LIMITS.name} onChange={(e) => set("name", e.target.value)} autoComplete="off" placeholder="Name this automation…" className="w-full rounded-md bg-transparent px-2 py-1 text-lg font-semibold hover:bg-raised" {...aria("name")} />
-            <Problem id="name-error">{errors.name}</Problem>
-          </div>
-          <StatusBadge status={status} />
-          {live ? (
-            <button type="submit" disabled={saving} className="btn btn-primary">{saving ? "Publishing…" : "Publish Changes"}</button>
-          ) : (
-            <>
-              <button type="button" disabled={saving} onClick={() => submit(false)} className="btn">{saving ? "Saving…" : status === "draft" ? "Save Draft" : "Save"}</button>
-              <button type="button" disabled={saving} onClick={() => submit(true)} className="btn btn-primary">Go Live</button>
-            </>
-          )}
-        </div>
-        <p aria-live="polite" className={`mt-2 text-sm empty:hidden ${message === "Saved." ? "text-good" : "text-bad"}`}>{message}</p>
-      </div>
+      <Bar
+        back={id ? `/automations/${id}` : "/automations"} dirty={dirty} message={message}
+        title={
+          <>
+            <div className="min-w-0 flex-1">
+              <input aria-label="Automation name" name="name" value={d.name} maxLength={LIMITS.name} onChange={(e) => set("name", e.target.value)} autoComplete="off" placeholder="Name this automation…" className="w-full truncate rounded-md bg-transparent px-2 py-1 text-lg font-semibold hover:bg-raised" {...aria("name")} />
+              <Problem id="name-error">{errors.name}</Problem>
+            </div>
+            <StatusBadge status={status} />
+          </>
+        }
+        actions={live ? (
+          <button type="submit" disabled={saving} className="btn btn-primary">{saving ? "Publishing…" : "Publish Changes"}</button>
+        ) : (
+          <>
+            <button type="button" disabled={saving} onClick={() => submit(false)} className="btn">{saving ? "Saving…" : status === "draft" ? "Save Draft" : "Save"}</button>
+            <button type="button" disabled={saving} onClick={() => submit(true)} className="btn btn-primary">Go Live</button>
+          </>
+        )}
+      />
 
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-4">
           <Step n={1} title="Where should it listen?">
             <Choice
@@ -123,20 +117,21 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
               <div>
                 <div className="mb-2 flex items-center justify-between gap-3 text-sm">
                   <span id="posts-label" className="font-medium">Your Reels and posts</span>
-                  <button type="button" onClick={refresh} disabled={refreshing} className="inline-flex items-center gap-1.5 text-accent-ink hover:underline disabled:opacity-60"><Icon name="refresh" size={14} />{refreshing ? "Loading…" : "Refresh"}</button>
+                  <button type="button" onClick={refresh} disabled={refreshing} className="inline-flex items-center gap-1.5 font-medium text-accent-ink hover:underline disabled:opacity-60"><Icon name="refresh" size={14} />{refreshing ? "Loading…" : "Refresh"}</button>
                 </div>
                 {posts.length ? (
-                  <div role="radiogroup" aria-labelledby="posts-label" className="grid max-h-[430px] grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-3 overflow-y-auto overscroll-contain p-1">
+                  <div role="radiogroup" aria-labelledby="posts-label" className="grid max-h-[340px] grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-2.5 overflow-y-auto overscroll-contain p-1.5">
                     {posts.map((p) => (
-                      <label key={p.id} title={p.caption} className="group block overflow-hidden rounded-lg border-2 text-xs hover:border-muted has-checked:border-accent has-focus-visible:outline-2 has-focus-visible:outline-accent">
+                      <label key={p.id} title={p.caption} className="group relative block rounded-md text-xs has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-accent">
                         <input type="radio" name="mediaId" className="sr-only" checked={d.mediaId === p.id} onChange={() => set("mediaId", p.id)} {...aria("mediaId")} />
-                        <Thumb src={p.thumbnailUrl} className="aspect-[9/14] w-full" />
-                        <span className="block p-2 group-has-checked:bg-accent-soft"><span className="line-clamp-2 min-h-8">{p.caption || "No caption"}</span><span className="mt-1 block text-muted">{formatDay(p.postedAt)}</span></span>
+                        <Thumb src={p.thumbnailUrl} className="aspect-[9/14] w-full rounded-md ring-accent group-hover:ring-1 group-has-checked:ring-2" />
+                        <span className="absolute top-1.5 right-1.5 hidden size-5 place-items-center rounded-full bg-accent text-on-accent group-has-checked:grid"><Icon name="check" size={13} /></span>
+                        <span className="block px-0.5 pt-1.5"><span className="line-clamp-1 [overflow-wrap:anywhere]">{p.caption || "No caption"}</span><span className="block text-muted">{formatDay(p.postedAt)}</span></span>
                       </label>
                     ))}
                   </div>
                 ) : (
-                  <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted">{refreshing ? "Loading your Reels…" : "No Reels or posts found yet."}</p>
+                  <p className="rounded-lg border  p-6 text-center text-sm text-muted">{refreshing ? "Loading your Reels…" : "No Reels or posts found yet."}</p>
                 )}
                 <p aria-live="polite" className="mt-2 text-sm text-warn empty:hidden">{mediaNote}</p>
                 <Problem id="mediaId-error">{errors.mediaId}</Problem>
@@ -161,7 +156,7 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
                 </div>
                 <div>
                   <label className="flex items-start gap-2.5 text-sm">
-                    <input type="checkbox" name="dmKeyword" checked={d.dmKeyword} onChange={(e) => set("dmKeyword", e.target.checked)} className="mt-0.5 accent-[var(--accent)]" {...aria("dmKeyword")} />
+                    <input type="checkbox" name="dmKeyword" checked={d.dmKeyword} onChange={(e) => set("dmKeyword", e.target.checked)} className="mt-0.5" {...aria("dmKeyword")} />
                     <span><span className="block font-medium">Also when someone sends a keyword as a DM</span><span className="text-muted">Helps when a Reel takes off, because these replies aren’t held back by Instagram’s hourly limit on first messages</span></span>
                   </label>
                   <Problem id="dmKeyword-error">{errors.dmKeyword}</Problem>
@@ -170,7 +165,7 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
             )}
             {d.anyComment && <Problem id="keywords-error">{errors.keywords}</Problem>}
             <details open={initial.excluded.length > 0} className="text-sm">
-              <summary className="font-medium text-accent-ink">Ignore some comments</summary>
+              <summary className="w-fit font-medium text-accent-ink">Ignore some comments</summary>
               <div className="mt-3">
                 <label htmlFor="excluded" className="mb-1.5 block font-medium">Ignore comments with these words</label>
                 <TagInput id="excluded" value={d.excluded} onChange={(v) => set("excluded", v)} placeholder="e.g. spam…" />
@@ -178,7 +173,7 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
             </details>
           </Step>
 
-          <TextSteps from={3} {...fields} />
+          <TextSteps from={3} fold {...fields} />
 
           <Step n={6} title="What they get">
             <TextField {...fields} name="contentText" label="Message" max={hasLink ? LIMITS.buttonText : LIMITS.textBytes} inBytes={!hasLink} rows={6} />
@@ -186,7 +181,7 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
           </Step>
         </div>
 
-        <div className="lg:sticky lg:top-24 lg:self-start"><Phone draft={d} thumbnailUrl={chosen?.thumbnailUrl} /></div>
+        <Phone draft={d} thumbnailUrl={chosen?.thumbnailUrl} />
       </div>
     </form>
   );

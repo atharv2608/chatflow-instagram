@@ -1,11 +1,12 @@
 import { connection } from "next/server";
 import { KEEP_DAYS } from "@/lib/privacy";
 import { listAccounts } from "@/lib/server";
+import { Logo } from "../icons";
 
 export const metadata = { title: "Privacy Policy", description: "What ChatFlow keeps when you comment on or message the Instagram account that uses it." };
 
 const Part = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <section className="mt-8 space-y-3"><h2 className="text-lg font-semibold">{title}</h2>{children}</section>
+  <section className="mt-8 space-y-3 border-t pt-6"><h2 className="text-lg">{title}</h2>{children}</section>
 );
 const list = "list-disc space-y-1.5 pl-5";
 
@@ -13,13 +14,14 @@ export default async function PrivacyPage() {
   await connection(); // the names can change after a build
   const names = (await listAccounts().catch(() => [])).flatMap((a) => a.username ?? []);
   const name = names.length === 1 ? names[0] : null;
-  const link = "underline underline-offset-2";
+  const link = "text-accent-ink underline underline-offset-2";
   const profiles = new Intl.ListFormat("en").formatToParts(names).map((p, i) =>
     p.type === "element" ? <a key={i} href={`https://www.instagram.com/${p.value}/`} className={link}>@{p.value}</a> : p.value,
   );
   return (
-    <main className="mx-auto max-w-2xl px-6 py-12 leading-relaxed">
-      <h1 className="text-3xl font-semibold">Privacy Policy</h1>
+    <main className="mx-auto max-w-[65ch] px-6 py-12 leading-[1.65]">
+      <p className="mb-10 flex items-center gap-2.5 text-lg font-semibold"><Logo />ChatFlow</p>
+      <h1 className="text-3xl">Privacy Policy</h1>
       <p className="mt-2 text-sm text-muted">Last updated 30 December 2026</p>
       <p className="mt-6">
         ChatFlow is a private tool run by the owner of the Instagram {names.length > 1 ? "accounts" : "account"}{" "}

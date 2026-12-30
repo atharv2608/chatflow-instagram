@@ -9,7 +9,7 @@ import { session as sessions } from "@/lib/schema";
 import { currentAccount, db, instagram, listAccounts, requireOwner } from "@/lib/server";
 import { AuthButton } from "../../auth-button";
 import { ActionButton } from "../action-button";
-import { Refresh } from "../refresh";
+import { PageHead } from "../page-head";
 import { DeletePerson } from "./delete-person";
 import { resume, setForceAsk, setPaused, signOutOthers } from "./actions";
 
@@ -17,14 +17,15 @@ export const metadata = { title: "Settings" };
 
 const LANES = { first: "First DMs", answers: "Replies to taps", public: "Public replies" };
 
-const Row = ({ title, text, children }: { title: string; text: ReactNode; children?: ReactNode }) => (
-  <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 p-5">
-    <div className="min-w-0 flex-1 basis-64"><h3 className="text-sm font-medium">{title}</h3><div className="mt-0.5 text-sm text-muted">{text}</div></div>
+/** With a tone, a dot shows the state the title names. */
+const Row = ({ title, text, tone, children }: { title: string; text: ReactNode; tone?: string; children?: ReactNode }) => (
+  <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 p-4 max-sm:flex-col md:px-5">
+    <div className="min-w-0 flex-1 basis-64 text-sm max-sm:basis-auto"><h3 className="flex items-center gap-2 font-medium">{tone && <span aria-hidden="true" className={`size-2 shrink-0 rounded-full bg-current ${tone}`} />}{title}</h3><div className="mt-0.5 text-muted">{text}</div></div>
     {children}
   </div>
 );
 const Group = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="mt-6"><h2 className="mb-2 text-sm font-medium text-muted">{title}</h2><div className="card divide-y">{children}</div></section>
+  <section className="mb-7"><h2 className="mb-2 text-base [overflow-wrap:anywhere]">{title}</h2><div className="card divide-y">{children}</div></section>
 );
 
 /** "Chrome on Mac". Good enough to recognize your own devices. */
@@ -53,10 +54,10 @@ export default async function SettingsPage() {
 
   return (
     <div className="max-w-3xl">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold">Settings</h1><Refresh at={formatTime(now)} /></div>
+      <PageHead title="Settings" at={formatTime(now)} />
 
       <Group title={many ? `Sending for ${label}` : "Sending"}>
-        <Row title={h.paused ? many ? "This account is paused" : "Everything is paused" : "Sending is on"} text={<>{h.pauseReason && <>{explain(h.pauseReason)} </>}{queue} {!h.paused ? many ? "Pausing stops all of this account’s automations at once." : "Pausing stops every automation at once." : instagram ? "Comments are still collected while paused." : "You can turn this on once Instagram is connected."}</>}>
+        <Row tone={h.pauseReason ? "text-bad" : h.paused ? "text-warn" : "text-good"} title={h.paused ? many ? "This account is paused" : "Everything is paused" : "Sending is on"} text={<>{h.pauseReason && <>{explain(h.pauseReason)} </>}{queue} {!h.paused ? many ? "Pausing stops all of this account’s automations at once." : "Pausing stops every automation at once." : instagram ? "Comments are still collected while paused." : "You can turn this on once Instagram is connected."}</>}>
           {h.paused ? (
             <ActionButton action={setPaused.bind(null, id, false)} disabled={!instagram} className="btn btn-primary" ask={`Turn sending on${many ? ` for ${label}` : ""}? ${queue}`}>Turn Sending On</ActionButton>
           ) : (
@@ -64,7 +65,7 @@ export default async function SettingsPage() {
           )}
         </Row>
         {h.blocked.map((b) => (
-          <Row key={b.name} title={`${LANES[b.name]} are on hold`} text={b.needsOwner ? explain(b.reason) : `${explain(b.reason)} They continue at ${formatDateTime(b.until)}.`}>
+          <Row key={b.name} tone={b.needsOwner ? "text-bad" : "text-warn"} title={`${LANES[b.name]} are on hold`} text={b.needsOwner ? explain(b.reason) : `${explain(b.reason)} They continue at ${formatDateTime(b.until)}.`}>
             {b.needsOwner && <ActionButton action={resume.bind(null, id, b.name)} ask={`Resume ${LANES[b.name].toLowerCase()}?`}>Resume</ActionButton>}
           </Row>
         ))}
@@ -100,12 +101,12 @@ export default async function SettingsPage() {
         {devices.map((d) => (
           <Row key={d.id} title={device(d.agent) + (d.id === current.id ? " (this one)" : "")} text={`Signed in ${formatDateTime(d.at)}${d.ip ? ` from ${d.ip}` : ""}`} />
         ))}
-        <div className="flex flex-wrap gap-3 p-5">
+        <div className="flex flex-wrap gap-3 p-4 md:px-5">
           <AuthButton action="signOut" />
           {devices.length > 1 && <ActionButton action={signOutOthers}>Sign Out Other Devices</ActionButton>}
         </div>
       </Group>
-      <p className="mt-4 text-sm text-muted">Signed in as {user.email}. Sign-ins end after 7 days.</p>
+      <p className="text-sm text-muted">Signed in as {user.email}. Sign-ins end after 7 days.</p>
     </div>
   );
 }

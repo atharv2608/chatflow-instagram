@@ -12,6 +12,13 @@ function ceiling(max: number) {
   return [1, 2, 4, 6, 8, 10].map((m) => m * unit).find((n) => n >= max && n % 2 === 0) ?? 10 * unit;
 }
 
+const Legend = () => (
+  <span className="flex gap-4 text-xs text-muted">
+    <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-accent" />Got the content</span>
+    <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-rest" />Not yet</span>
+  </span>
+);
+
 export function DailyChart({ days }: { days: Day[] }) {
   const [at, setAt] = useState<number | null>(null);
   const top = ceiling(Math.max(...days.map((d) => d.started)));
@@ -20,11 +27,14 @@ export function DailyChart({ days }: { days: Day[] }) {
 
   return (
     <figure>
-      <figcaption className="mb-4 text-sm font-medium">People started per day</figcaption>
+      <figcaption className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <span className="text-sm font-medium">People started per day</span>
+        <Legend />
+      </figcaption>
       {/* One tab stop for the whole chart. The arrow keys move between days. */}
       <div
         role="group" tabIndex={0} aria-label="Daily chart. Use the left and right arrow keys to read each day."
-        className="relative ml-9 h-48 rounded"
+        className="relative ml-9 h-44 rounded md:h-52"
         onMouseLeave={() => setAt(null)} onBlur={() => setAt(null)} onFocus={() => setAt((i) => i ?? days.length - 1)}
         onKeyDown={(e) => {
           const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
@@ -40,14 +50,17 @@ export function DailyChart({ days }: { days: Day[] }) {
         ))}
         <div aria-hidden="true" className="absolute inset-0 flex">
           {days.map((d, i) => (
-            <div key={d.day} className={`flex h-full min-w-0 flex-1 items-end justify-center px-px ${at === i ? "bg-raised" : ""}`} onMouseEnter={() => setAt(i)}>
-              <div className="w-full max-w-6 rounded-t bg-accent" style={{ height: `${(100 * d.started) / top}%`, minHeight: d.started ? 2 : 0 }} />
+            <div key={`${days.length}-${d.day}`} className={`flex h-full min-w-0 flex-1 items-end justify-center px-px ${at === i ? "bg-raised" : ""}`} onMouseEnter={() => setAt(i)}>
+              <div className="flex w-full max-w-5 flex-col justify-end gap-0.5 overflow-hidden rounded-t-[3px]" style={{ height: `${(100 * d.started) / top}%`, minHeight: d.started ? 2 : 0 }}>
+                {d.started > d.delivered && <div className="bg-rest" style={{ flex: d.started - d.delivered }} />}
+                {d.delivered > 0 && <div className="bg-accent" style={{ flex: d.delivered }} />}
+              </div>
             </div>
           ))}
         </div>
         <div role="status" className="pointer-events-none absolute inset-0">
           {shown && at !== null && (
-            <div className="card absolute top-0 w-max -translate-x-1/2 px-3 py-2 text-xs shadow-lg" style={{ left: `clamp(5.5rem, ${((at + 0.5) / days.length) * 100}%, calc(100% - 5.5rem))` }}>
+            <div className="absolute top-0 w-max -translate-x-1/2 rounded-md border bg-surface px-3 py-2 text-xs shadow-pop" style={{ left: `clamp(5.5rem, ${((at + 0.5) / days.length) * 100}%, calc(100% - 5.5rem))` }}>
               <p className="text-muted">{label(shown.day)}</p>
               <p><strong className="text-sm font-semibold">{formatNumber(shown.started)}</strong> started</p>
               <p>{formatNumber(shown.delivered)} of them got the content</p>

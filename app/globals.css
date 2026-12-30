@@ -1,51 +1,74 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: light dark;
-  --page: light-dark(#f9f9f9, #0b0b0b);
-  --surface: light-dark(#ffffff, #191919);
-  --raised: light-dark(#f1f1f1, #262626);
-  --line: light-dark(#e2e2e2, #303030);
-  --ink: light-dark(#191919, #efefef);
-  --muted: light-dark(#5f5f5f, #a3a3a3);
-  --accent: light-dark(#2370cd, #338ced); /* also the chart color */
-  --accent-soft: light-dark(#e8f1fd, #16283d);
-  --accent-ink: light-dark(#1757ac, #84b9f3);
-  --good: light-dark(#006c10, #53c556);
-  --warn: light-dark(#8a5a00, #fbb315);
-  --bad: light-dark(#b42526, #f08a8a);
-}
+:root { color-scheme: light dark; accent-color: var(--color-accent); } /* radios and checkboxes too */
 
-@theme inline {
-  --color-page: var(--page);
-  --color-surface: var(--surface);
-  --color-raised: var(--raised);
-  --color-line: var(--line);
-  --color-ink: var(--ink);
-  --color-muted: var(--muted);
-  --color-accent: var(--accent);
-  --color-accent-soft: var(--accent-soft);
-  --color-accent-ink: var(--accent-ink);
-  --color-good: var(--good);
-  --color-warn: var(--warn);
-  --color-bad: var(--bad);
+@theme static {
+  --color-page: light-dark(#f7f8f9, #0c0d0f);
+  --color-surface: light-dark(#ffffff, #141518);
+  --color-raised: light-dark(#eef0f3, #212328);       /* hover, selected, tags */
+  --color-line: light-dark(#e2e5e9, #26282d);         /* hairlines only */
+  --color-edge: light-dark(#868d99, #6d7480);         /* borders of fields and choices, at least 3:1 */
+  --color-ink: light-dark(#111317, #f1f2f4);
+  --color-muted: light-dark(#5a616d, #9ea4af);
+
+  --color-accent: light-dark(#0b5fe8, #2a6df0);
+  --color-accent-hover: light-dark(#084dc0, #1d5cd8);
+  --color-on-accent: #ffffff;
+  --color-accent-soft: light-dark(#eaf1ff, #15213a);
+  --color-accent-ink: light-dark(#0a54d1, #85b2ff);   /* links and text on accent-soft */
+  --color-rest: light-dark(#a0a8b5, #555c68);         /* the part of a bar that isn't there yet */
+
+  /* States. Always with an icon or a label. */
+  --color-good: light-dark(#12703c, #5fd38d);
+  --color-warn: light-dark(#8a5200, #ffb84d);
+  --color-warn-soft: light-dark(#fff6e5, #211d16);
+  --color-bad: light-dark(#c0213d, #ff8a98);
+  --color-bad-soft: light-dark(#fdeff1, #2a181b);
+
+  --font-sans: var(--font-text), system-ui, sans-serif;
+  --text-xs: 0.8125rem;                        /* 13px: nothing in the app is smaller, except 12px tab labels */
+  --text-xs--line-height: 1.125rem;
+  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.22), 0 2px 6px rgb(0 0 0 / 0.1);
 }
 
 @layer base {
-  * { border-color: var(--line); }
+  * { border-color: var(--color-line); }
   h1, h2, h3 { text-wrap: balance; }
+  h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
   button, summary, label, select { cursor: pointer; }
-  button, a, input, label { touch-action: manipulation; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button, a, input, label, summary { touch-action: manipulation; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   }
 }
 
 @layer components {
-  .card { @apply rounded-xl border bg-surface; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg border bg-surface px-3.5 py-2 text-sm font-medium whitespace-nowrap hover:bg-raised disabled:cursor-default disabled:opacity-60; }
-  .btn-primary { @apply border-transparent bg-[#2370cd] text-white hover:bg-[#1757ac]; }
-  .field { @apply w-full rounded-lg border bg-page px-3 py-2 text-sm placeholder:text-muted; }
+  /* Surfaces */
+  .card { @apply rounded-lg border bg-surface; }
+  .menu { @apply m-0 rounded-lg border bg-surface p-1 text-ink shadow-pop; transition: opacity 120ms, translate 120ms; }
+  @starting-style { .menu:popover-open { opacity: 0; translate: 0 -4px; } }
+  .menu-item { @apply flex min-h-10 w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-raised disabled:opacity-60; }
+
+  /* Actions */
+  .btn { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-md border bg-surface px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition-colors duration-100 hover:bg-raised disabled:cursor-default disabled:opacity-60 md:min-h-9; }
+  .btn-primary { @apply border-transparent bg-accent text-on-accent hover:bg-accent-hover; }
+  .btn-quiet { @apply border-transparent bg-transparent; }
+  .btn-danger { @apply text-bad hover:bg-bad-soft; }
+  .chip { @apply inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap text-muted transition-colors duration-100 hover:text-ink; }
+  .chip[aria-current] { @apply bg-raised font-medium text-ink; }
+
+  /* Fields. 16px on phones, so iOS doesn't zoom in. */
+  .field { @apply min-h-10 w-full rounded-md border border-edge bg-surface px-3 py-2 text-base placeholder:text-muted md:min-h-9 md:text-sm; }
   .field[aria-invalid="true"] { @apply border-bad; }
+
+  .tag { @apply inline-block max-w-full truncate rounded bg-raised px-2 py-0.5 text-[13px] font-medium; }
+  .badge { @apply inline-flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap; }
+
+  /* The editor's preview: beside the form when there's room, otherwise opened by the Preview button. */
+  .preview { @apply m-auto w-[min(320px,calc(100vw-2rem))] overflow-visible border-0 bg-transparent p-0 text-ink; }
+  .preview::backdrop { background: rgb(0 0 0 / 0.55); }
+  @media (width >= 64rem) {
+    .preview { position: sticky; inset: auto; top: 5rem; display: block; width: 100%; margin: 0; align-self: start; }
+  }
 }

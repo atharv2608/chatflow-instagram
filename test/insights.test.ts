@@ -24,7 +24,7 @@ test("totals, chart and list all match the stored runs", async () => {
   const stored = await t.runs();
   const states = Object.fromEntries(stored.map((r) => [r.personId, stateOf(r)]));
   expect(states).toEqual({ ana: "delivered", bob: "follow", cat: "sent", dan: "failed" });
-  expect(await getTotals(t.db, { accountId: ME }, 7, t.clock.now)).toEqual({ started: 4, firstDm: 3, tapped: 2, followed: 1, unfollowed: 0, delivered: 1, clicked: 0, failed: 1, fromComments: 4, missed: 0, missedSent: 0, withLink: 1 });
+  expect(await getTotals(t.db, { accountId: ME }, 7, t.clock.now)).toEqual({ started: 4, firstDm: 3, tapped: 2, followed: 1, unfollowed: 0, delivered: 1, clicked: 0, failed: 1, fromComments: 4, missed: 0, missedSent: 0, newFollowers: 0, withLink: 1 });
   expect(await getTop(t.db, ME, 7, t.clock.now)).toMatchObject([{ id: a.id, started: 4, delivered: 1 }]);
   const daily = await getDaily(t.db, { accountId: ME }, 7, t.clock.now);
   expect(daily).toHaveLength(7);
@@ -57,6 +57,7 @@ test("the list shows who followed, and who followed only after being asked", asy
   expect(Object.fromEntries((await people()).map((r) => [r.personId, r.follow]))).toEqual({ already: "following", convinced: "new_follower", asked: "not_yet", silent: null });
   expect((await people("new_follower")).map((r) => r.personId)).toEqual(["convinced"]);
   expect((await people("following")).map((r) => r.personId)).toEqual(["already"]);
+  expect((await getTotals(t.db, { accountId: ME }, 7, t.clock.now)).newFollowers).toBe(1);
   expect(await countRuns(t.db, { accountId: ME })).toEqual({ all: 4, new_follower: 1, following: 1, unfollowed: 0, missed: 0, delivered: 2, follow: 1, sent: 1, clicked: 0, failed: 0, waiting: 0 });
 });
 

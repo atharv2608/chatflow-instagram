@@ -17,7 +17,7 @@ export function DeletePerson() {
       }}
     >
       <input aria-label="Instagram username or ID" name="person" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="@username…" autoComplete="off" autoCapitalize="none" spellCheck={false} className="field max-w-60" />
-      <button type="submit" disabled={busy} className="btn">{busy ? "Deleting…" : "Delete Their Data"}</button>
+      <button type="submit" disabled={busy} className="btn btn-danger">{busy ? "Deleting…" : "Delete Their Data"}</button>
       <p role="status" className="basis-full text-sm empty:hidden">{result}</p>
     </form>
   );
