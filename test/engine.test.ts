@@ -485,11 +485,11 @@ describe("found in review", () => {
   test("a tap is answered quickly during a burst of comments", async () => {
     await addAutomation(t.db, {}, { followMode: "off" });
     await begin();
-    // A clock 200 times faster than real time, and a first DM that takes five seconds, as it did live.
+    // A clock 50 times faster than real time (any faster, and a slow computer ends the worker's shift too early), and a first DM that takes five seconds, as it did live.
     const began = Date.now();
     const base = t.clock.now.getTime();
-    t.deps.now = () => (t.clock.now = new Date(base + (Date.now() - began) * 200));
-    t.deps.sleep = (ms) => new Promise((done) => setTimeout(done, ms / 200));
+    t.deps.now = () => (t.clock.now = new Date(base + (Date.now() - began) * 50));
+    t.deps.sleep = (ms) => new Promise((done) => setTimeout(done, ms / 50));
     const respond = globalThis.fetch;
     vi.stubGlobal("fetch", async (...a: Parameters<typeof fetch>) => { await t.deps.sleep!(5000); return respond(...a); });
     await t.tap("ana", await payload());
