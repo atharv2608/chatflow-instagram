@@ -1,5 +1,6 @@
+import { connection } from "next/server";
 import { KEEP_DAYS } from "@/lib/privacy";
-import { accountName } from "@/lib/server";
+import { listAccounts } from "@/lib/server";
 
 export const metadata = { title: "Privacy Policy", description: "What ChatFlow keeps when you comment on or message the Instagram account that uses it." };
 
@@ -9,21 +10,25 @@ const Part = ({ title, children }: { title: string; children: React.ReactNode })
 const list = "list-disc space-y-1.5 pl-5";
 
 export default async function PrivacyPage() {
-  const name = await accountName();
+  await connection(); // the names can change after a build
+  const names = (await listAccounts().catch(() => [])).flatMap((a) => a.username ?? []);
+  const name = names.length === 1 ? names[0] : null;
   const link = "underline underline-offset-2";
+  const profiles = new Intl.ListFormat("en").formatToParts(names).map((p, i) =>
+    p.type === "element" ? <a key={i} href={`https://www.instagram.com/${p.value}/`} className={link}>@{p.value}</a> : p.value,
+  );
   return (
     <main className="mx-auto max-w-2xl px-6 py-12 leading-relaxed">
       <h1 className="text-3xl font-semibold">Privacy Policy</h1>
       <p className="mt-2 text-sm text-muted">Last updated 30 December 2026</p>
       <p className="mt-6">
-        ChatFlow is a private tool run by the owner of the Instagram account{" "}
-        {name ? <a href={`https://www.instagram.com/${name}/`} className={link}>@{name}</a> : "that messaged you"}. When you comment a keyword on one of that
-        account’s posts, or send it as a message, ChatFlow replies with what the post promised. This page explains what it keeps about you.
+        ChatFlow is a private tool run by the owner of the Instagram {names.length > 1 ? "accounts" : "account"}{" "}
+        {names.length ? profiles : "that messaged you"}. When you comment a keyword on one of {names.length > 1 ? "their" : "that account’s"} posts, or send it as a message, ChatFlow replies with what the post promised. This page explains what it keeps about you.
       </p>
 
       <Part title="What is kept">
         <ul className={list}>
-          <li>Your Instagram username, and the ID Instagram gives this account for you.</li>
+          <li>Your Instagram username, and the ID Instagram gives the account for you.</li>
           <li>The ID of your comment or message, but not what you wrote.</li>
           <li>When you started, tapped a button, received the content and opened its link.</li>
           <li>Whether you followed {name ? `@${name}` : "the account"} when ChatFlow checked, because some content is for followers.</li>

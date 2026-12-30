@@ -615,7 +615,7 @@ describe("reading Instagram's data", () => {
   });
 
   test("logs never contain a query's values", async () => {
-    const broken = await t.db.insert(runs).values({ id: "x", automationId: "not-a-uuid", versionId: "x", source: "dm", personId: "secret-person", startedAt: new Date() }).catch((e: unknown) => e);
+    const broken = await t.db.insert(runs).values({ id: "x", accountId: ME, automationId: "not-a-uuid", versionId: "x", source: "dm", personId: "secret-person", startedAt: new Date() }).catch((e: unknown) => e);
     expect(String((broken as Error).message)).toContain("secret-person"); // this is why it can't be logged as it is
     expect(safeError(broken)).not.toContain("secret-person");
     expect(safeError(broken)).toMatch(/22P02/);

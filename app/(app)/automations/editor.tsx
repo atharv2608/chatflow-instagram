@@ -49,8 +49,9 @@ function Choice<T extends string | boolean>({ name, label, value, options, onCha
   );
 }
 
-export function Editor({ id, status, initial, posts: firstPosts, stale }: { id: string | null; status: Status; initial: Draft; posts: Post[]; stale: boolean }) {
+export function Editor({ target, accountId, status, initial, posts: firstPosts, stale }: { target: { id: string } | { accountId: string }; accountId: string; status: Status; initial: Draft; posts: Post[]; stale: boolean }) {
   const router = useRouter();
+  const id = "id" in target ? target.id : null;
   const [d, setDraft] = useState(initial);
   const [saved, setSaved] = useState(initial);
   const [posts, setPosts] = useState(firstPosts);
@@ -78,7 +79,7 @@ export function Editor({ id, status, initial, posts: firstPosts, stale }: { id: 
   const refresh = () =>
     startRefresh(async () => {
       try {
-        const result = await refreshMedia();
+        const result = await refreshMedia(accountId);
         if (result.media) setPosts(result.media);
         setMediaNote(result.error ?? "");
       } catch {
@@ -92,7 +93,7 @@ export function Editor({ id, status, initial, posts: firstPosts, stale }: { id: 
   const submit = (goLive: boolean) =>
     startSaving(async () => {
       try {
-        const result = await save(id, d, goLive);
+        const result = await save(target, d, goLive);
         if (result.errors) {
           setErrors(result.errors);
           setMessage(result.errors.form ?? "Not saved. Fix the fields marked in red.");

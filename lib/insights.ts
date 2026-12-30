@@ -30,18 +30,20 @@ const totals = {
 };
 export type Totals = Record<keyof typeof totals, number>;
 
-const inRange = (days: Range, now: Date, automationId?: string) =>
-  and(gte(runs.startedAt, rangeStart(days, now)), automationId ? eq(runs.automationId, automationId) : undefined);
+/** Whose numbers: a whole account's, or one automation's. */
+export type Scope = { accountId: string } | { automationId: string };
+const within = (s: Scope) => ("automationId" in s ? eq(runs.automationId, s.automationId) : eq(runs.accountId, s.accountId));
+const inRange = (days: Range, now: Date, scope: Scope) => and(gte(runs.startedAt, rangeStart(days, now)), within(scope));
 
-export async function getTotals(db: Db, days: Range, now: Date, automationId?: string): Promise<Totals> {
-  const [row] = await db.select(totals).from(runs).innerJoin(automationVersions, eq(automationVersions.id, runs.versionId)).where(inRange(days, now, automationId));
+export async function getTotals(db: Db, scope: Scope, days: Range, now: Date): Promise<Totals> {
+  const [row] = await db.select(totals).from(runs).innerJoin(automationVersions, eq(automationVersions.id, runs.versionId)).where(inRange(days, now, scope));
   return row!;
 }
 
 /** One row per day, including days when nothing happened. */
-export async function getDaily(db: Db, days: Range, now: Date, automationId?: string) {
+export async function getDaily(db: Db, scope: Scope, days: Range, now: Date) {
   const day = sql<string>`to_char(${runs.startedAt} at time zone ${sql.raw(`'${TIME_ZONE}'`)}, 'YYYY-MM-DD')`;
-  const rows = await db.select({ day, started: count(), delivered: count(runs.deliveredAt) }).from(runs).where(inRange(days, now, automationId)).groupBy(day);
+  const rows = await db.select({ day, started: count(), delivered: count(runs.deliveredAt) }).from(runs).where(inRange(days, now, scope)).groupBy(day);
   const byDay = new Map(rows.map((r) => [r.day, r]));
   const first = rangeStart(days, now).getTime() + INDIA;
   return Array.from({ length: days }, (_, i) => {
@@ -50,24 +52,24 @@ export async function getDaily(db: Db, days: Range, now: Date, automationId?: st
   });
 }
 
-export const getTop = (db: Db, days: Range, now: Date) =>
+export const getTop = (db: Db, accountId: string, days: Range, now: Date) =>
   db
     .select({ id: automations.id, name: automations.name, status: automations.status, thumbnailUrl: media.thumbnailUrl, started: count(), delivered: count(runs.deliveredAt) })
     .from(runs)
     .innerJoin(automations, eq(automations.id, runs.automationId))
     .leftJoin(media, eq(media.id, automations.mediaId))
-    .where(inRange(days, now))
+    .where(inRange(days, now, { accountId }))
     .groupBy(automations.id, media.id)
     .orderBy(desc(count(runs.deliveredAt)), desc(count()))
     .limit(5);
 
-/** Everything that decides whether messages are going out. */
-export async function getHealth(db: Db, now: Date) {
-  const [s] = await db.select().from(settings);
-  const blocked = await db.select().from(lanes).where(gt(lanes.blockedUntil, now));
-  const waiting = await db.select({ step: messages.step, n: count() }).from(messages).where(eq(messages.status, "queued")).groupBy(messages.step);
-  const [live] = await db.select({ n: count() }).from(automations).where(eq(automations.status, "live"));
-  const [failed] = await db.select({ n: count() }).from(runs).where(gt(runs.failedAt, new Date(now.getTime() - DAY)));
+/** Everything that decides whether an account's messages are going out. */
+export async function getHealth(db: Db, accountId: string, now: Date) {
+  const [s] = await db.select().from(settings).where(eq(settings.accountId, accountId));
+  const blocked = await db.select().from(lanes).where(and(eq(lanes.accountId, accountId), gt(lanes.blockedUntil, now)));
+  const waiting = await db.select({ step: messages.step, n: count() }).from(messages).where(and(eq(messages.accountId, accountId), eq(messages.status, "queued"))).groupBy(messages.step);
+  const [live] = await db.select({ n: count() }).from(automations).where(and(eq(automations.accountId, accountId), eq(automations.status, "live")));
+  const [failed] = await db.select({ n: count() }).from(runs).where(and(eq(runs.accountId, accountId), gt(runs.failedAt, new Date(now.getTime() - DAY))));
   const queued = (...steps: string[]) => waiting.filter((w) => steps.includes(w.step)).reduce((sum, w) => sum + w.n, 0);
   return {
     paused: s?.paused ?? true,
@@ -105,13 +107,13 @@ export function stateOf(r: Pick<typeof runs.$inferSelect, "clickedAt" | "deliver
 }
 
 const PAGE = 50;
-export async function listRuns(db: Db, now: Date, { state, automationId, page = 1 }: { state?: RunState; automationId?: string; page?: number }) {
+export async function listRuns(db: Db, scope: Scope, now: Date, { state, page = 1 }: { state?: RunState; page?: number } = {}) {
   // ponytail: offset paging. Switch to a cursor if pages in the thousands get slow
   const rows = await db
     .select({ run: runs, automation: automations.name, retryUntil: lastTry(db) })
     .from(runs)
     .innerJoin(automations, eq(automations.id, runs.automationId))
-    .where(and(state ? STATES[state] : undefined, automationId ? eq(runs.automationId, automationId) : undefined))
+    .where(and(state ? STATES[state] : undefined, within(scope)))
     .orderBy(desc(runs.startedAt), desc(runs.id))
     .limit(PAGE + 1)
     .offset((page - 1) * PAGE);
@@ -146,11 +148,11 @@ export async function retryRun(db: Db, id: string, now: Date): Promise<string | 
     const [open] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.automationId, run.automationId), eq(runs.personId, run.personId), isNull(runs.failedAt)));
     if (open) return "This person has already started again with a newer comment.";
     await tx.update(runs).set({ failedAt: null, failReason: null }).where(eq(runs.id, id));
-    await tx.insert(messages).values({ runId: id, trigger: last.trigger, step: last.step, attempt: last.attempt + 1, eventAt: last.eventAt, dueAt: now });
+    await tx.insert(messages).values({ accountId: run.accountId, runId: id, trigger: last.trigger, step: last.step, attempt: last.attempt + 1, eventAt: last.eventAt, dueAt: now });
     return null;
   });
 }
 
 /** Restarts a lane that stopped after repeated failures. Limits set by Instagram can't be skipped. */
-export const resumeLane = (db: Db, name: Lane) =>
-  db.update(lanes).set({ blockedUntil: null, reason: null, failures: 0 }).where(and(eq(lanes.name, name), sql`${lanes.reason} like '%failures in a row%'`));
+export const resumeLane = (db: Db, accountId: string, name: Lane) =>
+  db.update(lanes).set({ blockedUntil: null, reason: null, failures: 0 }).where(and(eq(lanes.accountId, accountId), eq(lanes.name, name), sql`${lanes.reason} like '%failures in a row%'`));

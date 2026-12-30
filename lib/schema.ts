@@ -3,10 +3,10 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
-  check,
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -17,6 +17,8 @@ import {
 // Row-level security is on for every table with no policies. The app connects as the table
 // owner, so it isn't affected, but Supabase's public Data API roles get nothing.
 
+/** The Instagram account a row belongs to. IDs of people are only meaningful within one account. */
+const accountId = () => text("account_id").notNull();
 const time = (name: string) => timestamp(name, { withTimezone: true });
 const created = () => time("created_at").notNull().defaultNow();
 const updated = () => time("updated_at").notNull().defaultNow();
@@ -91,6 +93,7 @@ export const rateLimit = pgTable("rate_limit", {
 
 export const automations = pgTable("automations", {
   id: uuid("id").primaryKey().defaultRandom(),
+  accountId: accountId(),
   name: text("name").notNull(),
   status: text("status", { enum: ["draft", "live", "paused", "archived"] }).notNull().default("draft"),
   mediaId: text("media_id"), // null means any post, "" means not chosen yet
@@ -119,9 +122,10 @@ export const automationVersions = pgTable("automation_versions", {
   createdAt: created(),
 }).enableRLS();
 
-/** The account's Reels and posts, for the picker. */
+/** Each account's Reels and posts, for the picker. */
 export const media = pgTable("media", {
   id: text("id").primaryKey(),
+  accountId: accountId(),
   type: text("type").notNull(),
   caption: text("caption").notNull(),
   permalink: text("permalink").notNull(),
@@ -136,6 +140,7 @@ export const runs = pgTable(
   "runs",
   {
     id: text("id").primaryKey(), // random, because it's in button payloads and links
+    accountId: accountId(),
     automationId: uuid("automation_id").notNull().references(() => automations.id),
     versionId: uuid("version_id").notNull().references(() => automationVersions.id),
     source: text("source", { enum: ["comment", "dm"] }).notNull(),
@@ -167,6 +172,7 @@ export const messages = pgTable(
   "messages",
   {
     id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    accountId: accountId(),
     runId: text("run_id").notNull().references(() => runs.id, { onDelete: "cascade" }),
     trigger: text("trigger").notNull(), // the event this answers. Meta can deliver one twice; the unique key below stops the second
     step: text("step", { enum: ["first_dm", "answer", "follow_ask", "public_reply"] }).notNull(),
@@ -188,31 +194,29 @@ export const messages = pgTable(
   (t) => [
     unique().on(t.trigger, t.step, t.attempt),
     index().on(t.runId),
-    index("messages_waiting").on(t.step, t.eventAt).where(sql`${t.status} = 'queued'`),
+    index("messages_waiting").on(t.accountId, t.step, t.eventAt).where(sql`${t.status} = 'queued'`),
     index("messages_open").on(t.startedAt).where(sql`${t.status} in ('claimed', 'sending', 'unknown')`),
-    index("messages_rate").on(t.step, t.startedAt),
+    index("messages_rate").on(t.accountId, t.step, t.startedAt),
   ],
 ).enableRLS();
 
-/** A single row. It starts paused, so nothing is sent until the owner turns it on. */
-export const settings = pgTable(
-  "settings",
-  {
-    id: integer("id").primaryKey().default(1),
-    paused: boolean("paused").notNull().default(true),
-    pauseReason: text("pause_reason"),
-    forceAsk: boolean("force_ask").notNull().default(false), // treat Require as Ask everywhere
-    tokenVersion: integer("token_version").notNull().default(1),
-    lastEventAt: time("last_event_at"), // when Instagram last sent us anything, to the minute
-    workerUntil: time("worker_until"), // a worker is running until this time
-  },
-  (t) => [check("settings_one_row", sql`${t.id} = 1`)],
-).enableRLS();
+/** One row per account. It starts paused, so nothing is sent until the owner turns it on. */
+export const settings = pgTable("settings", {
+  accountId: text("account_id").primaryKey(),
+  username: text("username"),
+  paused: boolean("paused").notNull().default(true),
+  pauseReason: text("pause_reason"),
+  forceAsk: boolean("force_ask").notNull().default(false), // treat Require as Ask everywhere
+  tokenVersion: integer("token_version").notNull().default(1),
+  lastEventAt: time("last_event_at"), // when Instagram last sent us anything, to the minute
+  workerUntil: time("worker_until"), // a worker is running until this time
+}).enableRLS();
 
 /** Separate queues, so a limit on one never slows the others. */
 export const lanes = pgTable("lanes", {
-  name: text("name", { enum: ["answers", "first", "public"] }).primaryKey(),
+  accountId: accountId(),
+  name: text("name", { enum: ["answers", "first", "public"] }).notNull(),
   blockedUntil: time("blocked_until"),
   reason: text("reason"),
   failures: integer("failures").notNull().default(0), // permanent failures in a row
-}).enableRLS();
+}, (t) => [primaryKey({ columns: [t.accountId, t.name] })]).enableRLS();

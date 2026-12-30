@@ -1,10 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
-import { isNull, lt, or } from "drizzle-orm";
+import { and, inArray, isNull, lt, or } from "drizzle-orm";
 import { after } from "next/server";
 import { ingest } from "@/lib/ingest";
 import { parseEvents, safeError, validSignature } from "@/lib/meta";
 import { settings } from "@/lib/schema";
-import { db, instagram, wake } from "@/lib/server";
+import { accounts, db, instagram, wake } from "@/lib/server";
 
 const reply = (status: number, body = "") => new Response(body, { status, headers: { "Content-Type": "text/plain" } });
 
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   const raw = new Uint8Array(await request.arrayBuffer()); // Vercel refuses bodies over 4.5 MB
   if (!validSignature(raw, request.headers.get("x-hub-signature-256"), instagram.META_APP_SECRET)) return reply(401);
 
-  let body: unknown;
+  let body: any;
   try {
     body = JSON.parse(new TextDecoder().decode(raw));
   } catch {
@@ -31,14 +31,18 @@ export async function POST(request: Request) {
   }
   const now = new Date();
   try {
+    // One delivery can hold events for several accounts.
+    const ids = accounts.map((a) => a.id).filter((id) => Array.isArray(body?.entry) && body.entry.some((e: any) => e?.id === id));
+    let work = false;
+    for (const id of ids) if (await ingest(db, id, parseEvents(body, id, now), now)) work = true;
     // The schedule covers a failed wake-up.
-    if (await ingest(db, parseEvents(body, instagram.IG_ACCOUNT_ID, now), now))
+    if (work)
       after(() => wake().catch((e) => console.error("webhook: wake", safeError(e))));
     after(() =>
       db
         .update(settings)
         .set({ lastEventAt: now })
-        .where(or(isNull(settings.lastEventAt), lt(settings.lastEventAt, new Date(now.getTime() - 60_000)))),
+        .where(and(inArray(settings.accountId, ids), or(isNull(settings.lastEventAt), lt(settings.lastEventAt, new Date(now.getTime() - 60_000))))),
     );
   } catch (e) {
     console.error("webhook:", safeError(e));

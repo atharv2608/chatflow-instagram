@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { getDaily, getHealth, getTop, getTotals, isRunState, listRuns, rangeStart, resumeLane, retryRun, stateOf } from "../lib/insights";
 import { explain } from "../lib/reasons";
 import { automations, lanes, runs } from "../lib/schema";
-import { addAutomation, HOUR, setup } from "./helpers";
+import { addAutomation, HOUR, ME, setup } from "./helpers";
 
 let t: Awaited<ReturnType<typeof setup>>;
 beforeEach(async () => { t = await setup(); });
@@ -24,16 +24,16 @@ test("totals, chart and list all match the stored runs", async () => {
   const stored = await t.runs();
   const states = Object.fromEntries(stored.map((r) => [r.personId, stateOf(r)]));
   expect(states).toEqual({ ana: "delivered", bob: "follow", cat: "sent", dan: "failed" });
-  expect(await getTotals(t.db, 7, t.clock.now)).toEqual({ started: 4, firstDm: 3, tapped: 2, followed: 1, delivered: 1, clicked: 0, failed: 1, fromComments: 4, withLink: 1 });
-  expect(await getTop(t.db, 7, t.clock.now)).toMatchObject([{ id: a.id, started: 4, delivered: 1 }]);
-  const daily = await getDaily(t.db, 7, t.clock.now);
+  expect(await getTotals(t.db, { accountId: ME }, 7, t.clock.now)).toEqual({ started: 4, firstDm: 3, tapped: 2, followed: 1, delivered: 1, clicked: 0, failed: 1, fromComments: 4, withLink: 1 });
+  expect(await getTop(t.db, ME, 7, t.clock.now)).toMatchObject([{ id: a.id, started: 4, delivered: 1 }]);
+  const daily = await getDaily(t.db, { accountId: ME }, 7, t.clock.now);
   expect(daily).toHaveLength(7);
   expect(daily.at(-1)).toEqual({ day: "2027-01-10", started: 4, delivered: 1 });
 
   // Every run is in exactly one state, and the filter agrees with the label.
   let sum = 0;
   for (const state of ["clicked", "delivered", "failed", "follow", "sent", "waiting"] as const) {
-    const { rows } = await listRuns(t.db, t.clock.now, { state });
+    const { rows } = await listRuns(t.db, { accountId: ME }, t.clock.now, { state });
     expect(rows.every((r) => r.state === state)).toBe(true);
     sum += rows.length;
   }
@@ -48,11 +48,11 @@ test("a day starts at midnight in India", async () => {
   t.clock.now = new Date(midnight.getTime() - 1000); await t.comment("late", "tools");
   t.clock.now = midnight; await t.comment("early", "tools");
   const now = new Date("2027-01-10T18:29:59Z");
-  expect((await getDaily(t.db, 7, now)).slice(-2)).toEqual([{ day: "2027-01-09", started: 1, delivered: 0 }, { day: "2027-01-10", started: 1, delivered: 0 }]);
+  expect((await getDaily(t.db, { accountId: ME }, 7, now)).slice(-2)).toEqual([{ day: "2027-01-09", started: 1, delivered: 0 }, { day: "2027-01-10", started: 1, delivered: 0 }]);
   // The first day of the range is whole, and the day before it is left out.
   const later = new Date(now.getTime() + 6 * DAY);
-  expect((await getTotals(t.db, 7, later)).started).toBe(1);
-  expect((await getDaily(t.db, 7, later)).reduce((n, d) => n + d.started, 0)).toBe(1);
+  expect((await getTotals(t.db, { accountId: ME }, 7, later)).started).toBe(1);
+  expect((await getDaily(t.db, { accountId: ME }, 7, later)).reduce((n, d) => n + d.started, 0)).toBe(1);
 });
 
 test("a failed run can be retried once, and the DM goes out", async () => {
@@ -60,7 +60,7 @@ test("a failed run can be retried once, and the DM goes out", async () => {
   t.ig.fault = refuse();
   await t.comment("ana", "tools"); await t.drain();
   const [run] = await t.runs();
-  expect((await listRuns(t.db, t.clock.now, { state: "failed" })).rows).toMatchObject([{ id: run!.id, canRetry: true }]);
+  expect((await listRuns(t.db, { accountId: ME }, t.clock.now, { state: "failed" })).rows).toMatchObject([{ id: run!.id, canRetry: true }]);
   t.ig.fault = () => undefined;
   const results = await Promise.all([retryRun(t.db, run!.id, t.clock.now), retryRun(t.db, run!.id, t.clock.now)]);
   expect(results.filter((r) => r === null)).toHaveLength(1);
@@ -80,7 +80,7 @@ test("a retry is refused when it's too late, or the person started again", async
   expect(await retryRun(t.db, ana!.id, t.clock.now)).toMatch(/started again/);
   t.pass(7 * DAY);
   expect(await retryRun(t.db, bob!.id, t.clock.now)).toMatch(/too late/);
-  expect((await listRuns(t.db, t.clock.now, { state: "failed" })).rows.map((r) => r.canRetry)).toEqual([false, false]);
+  expect((await listRuns(t.db, { accountId: ME }, t.clock.now, { state: "failed" })).rows.map((r) => r.canRetry)).toEqual([false, false]);
   expect(await retryRun(t.db, "nope", t.clock.now)).toBeTruthy();
 });
 
@@ -88,15 +88,15 @@ test("health shows what's waiting, and only our own stop can be lifted", async (
   await addAutomation(t.db);
   await t.comment("ana", "tools");
   await t.db.insert(lanes).values([
-    { name: "first", blockedUntil: new Date(t.clock.now.getTime() + DAY), reason: "10 failures in a row, last: permanent 100", failures: 10 },
-    { name: "answers", blockedUntil: new Date(t.clock.now.getTime() + DAY), reason: "limited 613" },
-    { name: "public", blockedUntil: new Date(t.clock.now.getTime() - DAY), reason: "limited 613" },
+    { accountId: ME, name: "first", blockedUntil: new Date(t.clock.now.getTime() + DAY), reason: "10 failures in a row, last: permanent 100", failures: 10 },
+    { accountId: ME, name: "answers", blockedUntil: new Date(t.clock.now.getTime() + DAY), reason: "limited 613" },
+    { accountId: ME, name: "public", blockedUntil: new Date(t.clock.now.getTime() - DAY), reason: "limited 613" },
   ]);
-  const health = await getHealth(t.db, t.clock.now);
+  const health = await getHealth(t.db, ME, t.clock.now);
   expect(health).toMatchObject({ paused: false, live: 1, waiting: { answers: 0, first: 1, public: 0 } });
   expect(health.blocked.map((b) => [b.name, b.needsOwner]).sort()).toEqual([["answers", false], ["first", true]]);
-  await resumeLane(t.db, "first"); await resumeLane(t.db, "answers");
-  expect((await getHealth(t.db, t.clock.now)).blocked.map((b) => b.name)).toEqual(["answers"]);
+  await resumeLane(t.db, ME, "first"); await resumeLane(t.db, ME, "answers");
+  expect((await getHealth(t.db, ME, t.clock.now)).blocked.map((b) => b.name)).toEqual(["answers"]);
   await t.drain();
   expect(t.ig.sent).toHaveLength(1);
 });
@@ -104,9 +104,9 @@ test("health shows what's waiting, and only our own stop can be lifted", async (
 test("the list has pages", async () => {
   const a = await addAutomation(t.db);
   const [{ versionId }] = (await t.db.select().from(automations)) as [typeof a];
-  await t.db.insert(runs).values(Array.from({ length: 51 }, (_, i) => ({ id: `r${i}`, automationId: a.id, versionId: versionId!, source: "comment" as const, personId: `p${i}`, startedAt: t.clock.now })));
-  const first = await listRuns(t.db, t.clock.now, {});
-  const second = await listRuns(t.db, t.clock.now, { page: 2 });
+  await t.db.insert(runs).values(Array.from({ length: 51 }, (_, i) => ({ accountId: ME, id: `r${i}`, automationId: a.id, versionId: versionId!, source: "comment" as const, personId: `p${i}`, startedAt: t.clock.now })));
+  const first = await listRuns(t.db, { accountId: ME }, t.clock.now, {});
+  const second = await listRuns(t.db, { accountId: ME }, t.clock.now, { page: 2 });
   expect([first.rows.length, first.more, second.rows.length, second.more]).toEqual([50, true, 1, false]);
   expect(new Set([...first.rows, ...second.rows].map((r) => r.id)).size).toBe(51);
 });

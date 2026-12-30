@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import * as z from "zod";
 import { getAutomation } from "@/lib/automations";
 import { getDaily, getTotals, listRuns, parseRange } from "@/lib/insights";
-import { db, requireOwner } from "@/lib/server";
+import { db, listAccounts, requireOwner } from "@/lib/server";
 import { DailyChart } from "../../daily-chart";
 import { RunsTable } from "../../runs-table";
 import { Funnel, RangePicker } from "../../stats";
@@ -20,9 +20,11 @@ export default async function AutomationPage({ params, searchParams }: PageProps
   if (!a) notFound();
   const days = parseRange((await searchParams).days);
   const now = new Date();
-  const totals = await getTotals(db, days, now, a.id);
-  const daily = await getDaily(db, days, now, a.id);
-  const { rows, more } = await listRuns(db, now, { automationId: a.id });
+  const only = { automationId: a.id };
+  const totals = await getTotals(db, only, days, now);
+  const daily = await getDaily(db, only, days, now);
+  const { rows, more } = await listRuns(db, only, now);
+  const accounts = await listAccounts();
   const { draft: d, post } = a;
 
   return (
@@ -32,6 +34,7 @@ export default async function AutomationPage({ params, searchParams }: PageProps
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-semibold break-words">{d.name}</h1>
           <p className="mt-1 text-sm break-words text-muted">
+            {accounts.length > 1 && <span translate="no">{accounts.find((x) => x.id === a.accountId)?.label ?? "Disconnected account"} · </span>}
             {d.anyComment ? "Any comment" : d.keywords.join(", ") || "No keywords yet"} ·{" "}
             {post ? <a href={post.permalink} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Open on Instagram</a> : d.mediaId === null ? "Any post" : "No post chosen"}
           </p>

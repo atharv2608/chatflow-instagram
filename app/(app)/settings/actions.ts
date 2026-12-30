@@ -7,33 +7,38 @@ import { SIGN_IN_AGAIN } from "@/lib/automations";
 import { resumeLane } from "@/lib/insights";
 import { deletePerson } from "@/lib/privacy";
 import { session as sessions, settings } from "@/lib/schema";
-import { db, instagram, requireOwner, signedInRecently, wakeSoon } from "@/lib/server";
+import { db, instagram, ownAccount, requireOwner, signedInRecently, wakeSoon } from "@/lib/server";
 
-export async function setPaused(paused: boolean): Promise<string | null> {
+// The page says which account it showed, because another tab may have switched since. A new account has no row yet.
+const change = (accountId: string, set: Partial<typeof settings.$inferInsert>) =>
+  db.insert(settings).values({ accountId, ...set }).onConflictDoUpdate({ target: settings.accountId, set });
+
+export async function setPaused(accountId: string, paused: boolean): Promise<string | null> {
   const session = await requireOwner();
+  const { id } = ownAccount(accountId);
   const on = z.boolean().parse(paused);
   if (!on) {
     if (!signedInRecently(session)) return SIGN_IN_AGAIN;
     // Otherwise adding the token at launch would start sending with nobody watching.
     if (!instagram) return "Instagram isn’t connected yet, so there’s nothing to turn on.";
   }
-  await db.update(settings).set({ paused: on, pauseReason: null });
+  await change(id, { paused: on, pauseReason: null });
   if (!on) wakeSoon();
   revalidatePath("/", "layout");
   return null;
 }
 
-export async function setForceAsk(forceAsk: boolean): Promise<string | null> {
-  if (!signedInRecently(await requireOwner())) return SIGN_IN_AGAIN; // it changes every live automation
-  await db.update(settings).set({ forceAsk: z.boolean().parse(forceAsk) });
+export async function setForceAsk(accountId: string, forceAsk: boolean): Promise<string | null> {
+  if (!signedInRecently(await requireOwner())) return SIGN_IN_AGAIN; // it changes all of this account's live automations
+  await change(ownAccount(accountId).id, { forceAsk: z.boolean().parse(forceAsk) });
   revalidatePath("/", "layout");
   return null;
 }
 
-export async function resume(lane: "answers" | "first" | "public"): Promise<string | null> {
+export async function resume(accountId: string, lane: "answers" | "first" | "public"): Promise<string | null> {
   const session = await requireOwner();
   if (!signedInRecently(session)) return SIGN_IN_AGAIN;
-  await resumeLane(db, z.enum(["answers", "first", "public"]).parse(lane));
+  await resumeLane(db, ownAccount(accountId).id, z.enum(["answers", "first", "public"]).parse(lane));
   wakeSoon();
   revalidatePath("/", "layout");
   return null;

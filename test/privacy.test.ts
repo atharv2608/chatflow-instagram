@@ -4,7 +4,7 @@ import { getTotals } from "../lib/insights";
 import { safeLog } from "../lib/meta";
 import { cleanUp, deletePerson, exportAll } from "../lib/privacy";
 import { messages, rateLimit, runs, session, user } from "../lib/schema";
-import { addAutomation, HOUR, setup } from "./helpers";
+import { addAutomation, HOUR, ME, setup } from "./helpers";
 
 let t: Awaited<ReturnType<typeof setup>>;
 beforeEach(async () => { t = await setup(); });
@@ -25,14 +25,14 @@ async function twoPeople() {
 
 test("deleting a person leaves no trace of them, and the totals stay", async () => {
   await twoPeople();
-  const before = await getTotals(t.db, 7, t.clock.now);
+  const before = await getTotals(t.db, { accountId: ME }, 7, t.clock.now);
   expect(await deletePerson(t.db, " @ana.codes ")).toBe(1);
   const left = await everything();
   for (const trace of ["1111", "ana", "Ana", "comment-a", "mid-of-tap"]) expect(left).not.toContain(trace);
   const [ana] = (await t.runs()).filter((r) => r.personId.startsWith("gone:"));
   expect((await t.messages()).filter((m) => m.runId === ana!.id).every((m) => m.metaId === null && m.bodyHash === null)).toBe(true);
   expect(left).toContain("2222"); // nobody else is touched
-  expect(await getTotals(t.db, 7, t.clock.now)).toEqual(before);
+  expect(await getTotals(t.db, { accountId: ME }, 7, t.clock.now)).toEqual(before);
   expect(await deletePerson(t.db, "ana.codes")).toBe(0);
   expect(await deletePerson(t.db, "%")).toBe(0);
   expect(await deletePerson(t.db, "2222")).toBe(1);

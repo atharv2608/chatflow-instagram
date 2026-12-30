@@ -15,7 +15,7 @@ const FAILED_RUNS_A_DAY = 3;
 
 const newRunId = () => randomBytes(16).toString("base64url"); // 22 characters
 
-const liveAutomations = async (db: Db) =>
+const liveAutomations = async (db: Db, accountId: string) =>
   (
     await db
       .select({
@@ -29,7 +29,7 @@ const liveAutomations = async (db: Db) =>
       })
       .from(automations)
       .innerJoin(automationVersions, eq(automationVersions.id, automations.versionId))
-      .where(eq(automations.status, "live"))
+      .where(and(eq(automations.accountId, accountId), eq(automations.status, "live")))
       .orderBy(automations.createdAt)
   ).map((a) => ({ ...a, keywords: a.keywords.map(normalize), excluded: a.excluded.map(normalize) }));
 
@@ -48,15 +48,15 @@ export function matchComment(live: Automation[], mediaIds: string[], text: strin
 }
 
 /**
- * Saves the work a batch of events creates, all or nothing. Message text is used for matching
+ * Saves the work a batch of one account's events creates, all or nothing. Message text is used for matching
  * and never saved. Returns true if a worker should be woken.
  */
-export async function ingest(db: Db, batch: MetaEvent[], now: Date): Promise<boolean> {
-  for (const e of batch) if (e.type === "echo") await confirmEcho(db, e, now);
+export async function ingest(db: Db, accountId: string, batch: MetaEvent[], now: Date): Promise<boolean> {
+  for (const e of batch) if (e.type === "echo") await confirmEcho(db, accountId, e, now);
   const incoming = batch.filter((e) => e.type !== "echo");
   if (!incoming.length) return false;
 
-  const live = incoming.some((e) => e.type !== "tap") ? await liveAutomations(db) : [];
+  const live = incoming.some((e) => e.type !== "tap") ? await liveAutomations(db, accountId) : [];
   const matched = incoming.flatMap((e) => {
     const a = e.type === "comment" ? matchComment(live, e.mediaIds, e.text) : undefined;
     return e.type === "comment" && a ? [{ ...e, a }] : [];
@@ -66,7 +66,7 @@ export async function ingest(db: Db, batch: MetaEvent[], now: Date): Promise<boo
     ? await db
         .select({ personId: runs.personId })
         .from(runs)
-        .where(and(inArray(runs.personId, matched.map((c) => c.personId)), gt(runs.failedAt, new Date(now.getTime() - 86_400_000))))
+        .where(and(eq(runs.accountId, accountId), inArray(runs.personId, matched.map((c) => c.personId)), gt(runs.failedAt, new Date(now.getTime() - 86_400_000))))
         .groupBy(runs.personId)
         .having(gte(count(), FAILED_RUNS_A_DAY))
     : [];
@@ -78,7 +78,7 @@ export async function ingest(db: Db, batch: MetaEvent[], now: Date): Promise<boo
       await tx.update(runs).set({ tappedAt: sql`coalesce(${runs.tappedAt}, ${e.at.toISOString()}::timestamptz)` }).where(eq(runs.id, runId));
       const rows = await tx
         .insert(messages)
-        .values({ runId, trigger: e.key, step: "answer", eventAt: e.at, dueAt: now })
+        .values({ accountId, runId, trigger: e.key, step: "answer", eventAt: e.at, dueAt: now })
         .onConflictDoNothing() // already handled
         .returning({ id: messages.id });
       added += rows.length;
@@ -91,6 +91,7 @@ export async function ingest(db: Db, batch: MetaEvent[], now: Date): Promise<boo
         .values(
           comments.map((c) => ({
             id: newRunId(),
+            accountId,
             automationId: c.a.id,
             versionId: c.a.versionId,
             source: "comment" as const,
@@ -105,17 +106,17 @@ export async function ingest(db: Db, batch: MetaEvent[], now: Date): Promise<boo
       if (started.length)
         await tx.insert(messages).values(
           started.map(({ runId, eventAt, commentId }) => ({
-            runId, eventAt, trigger: `c:${commentId}`, step: "first_dm" as const, dueAt: now,
+            accountId, runId, eventAt, trigger: `c:${commentId}`, step: "first_dm" as const, dueAt: now,
           })),
         );
       added += started.length;
     }
 
-    const ownedBy = (personId: string) => or(eq(runs.personId, personId), eq(runs.recipientId, personId));
+    const ownedBy = (personId: string) => and(eq(runs.accountId, accountId), or(eq(runs.personId, personId), eq(runs.recipientId, personId)));
 
     for (const e of incoming) {
       if (e.type === "tap") {
-        const [run] = await tx.select().from(runs).where(and(eq(runs.id, e.runId), or(ownedBy(e.personId), eq(runs.personId, goneId(e.runId)))));
+        const [run] = await tx.select().from(runs).where(and(eq(runs.id, e.runId), eq(runs.accountId, accountId), or(ownedBy(e.personId), eq(runs.personId, goneId(e.runId)))));
         if (!run) continue;
         if (run.personId !== goneId(run.id)) {
           await answer(run.id, e);
@@ -135,7 +136,7 @@ export async function ingest(db: Db, batch: MetaEvent[], now: Date): Promise<boo
           if (seen) continue;
           await tx
             .insert(runs)
-            .values({ id: newRunId(), automationId: a.id, versionId: a.versionId, source: "dm", personId: e.personId, startedAt: e.at })
+            .values({ id: newRunId(), accountId, automationId: a.id, versionId: a.versionId, source: "dm", personId: e.personId, startedAt: e.at })
             .onConflictDoNothing();
           const [run] = await tx
             .select({ id: runs.id })
@@ -164,13 +165,13 @@ export async function ingest(db: Db, batch: MetaEvent[], now: Date): Promise<boo
 
   // Read after the commit. A worker that is finishing clears worker_until and then looks for work
   // once more, so either it sees these rows or we see that it has gone.
-  const [s] = await db.select({ until: settings.workerUntil }).from(settings);
+  const [s] = await db.select({ until: settings.workerUntil }).from(settings).where(eq(settings.accountId, accountId));
   return !s?.until || s.until < now;
 }
 
 /** Meta sends back a copy of our own messages. It settles any send whose answer never reached us. */
-async function confirmEcho(db: Db, e: Extract<MetaEvent, { type: "echo" }>, now: Date) {
-  const theirs = or(eq(runs.personId, e.personId), eq(runs.recipientId, e.personId));
+async function confirmEcho(db: Db, accountId: string, e: Extract<MetaEvent, { type: "echo" }>, now: Date) {
+  const theirs = and(eq(runs.accountId, accountId), or(eq(runs.personId, e.personId), eq(runs.recipientId, e.personId)));
   const find = (which: SQL | undefined) =>
     db
       .select({ id: messages.id })

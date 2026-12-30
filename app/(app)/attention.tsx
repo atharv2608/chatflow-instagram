@@ -12,7 +12,7 @@ export function Attention({ health: h, connected }: { health: Health; connected:
   const items: { key: string; title: string; text: ReactNode }[] = [];
   const settings = <Link href="/settings" className="underline underline-offset-2">Open Settings</Link>;
   if (h.pauseReason) items.push({ key: "stopped", title: "ChatFlow stopped sending", text: <>{explain(h.pauseReason)} {settings}</> });
-  if (!connected) items.push({ key: "connect", title: "Instagram isn’t connected yet", text: "You can build automations now. They start working after launch, when the access token is added." });
+  if (!connected) items.push({ key: "connect", title: "Instagram isn’t connected yet", text: "Nothing can be received or sent here until its values are added. The README explains how." });
   for (const b of h.blocked)
     items.push({
       key: b.name,

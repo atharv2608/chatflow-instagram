@@ -1,7 +1,8 @@
 import "server-only";
 import { send } from "@vercel/queue";
+import { eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import postgres from "postgres";
@@ -11,7 +12,8 @@ import { authEnv, createAuth } from "./auth";
 import { metaClient, safeError } from "./meta";
 import { cleanUp } from "./privacy";
 import * as schema from "./schema";
-import { type Deps, work } from "./worker";
+import { settings } from "./schema";
+import { work } from "./worker";
 
 const env = authEnv
   .extend({ APP_URL: z.url().optional(), DATABASE_URL: z.url(), DATABASE_CA_CERT: z.string().includes("BEGIN CERTIFICATE") })
@@ -35,60 +37,83 @@ export const requireOwner = cache(async () => {
 /** Going live and resuming need a sign-in from the last day, so a stolen older session can't start sending. */
 export const signedInRecently = (session: { session: { createdAt: Date } }) => Date.now() - session.session.createdAt.getTime() < 86_400_000;
 
-// Enough to read the Reels, but not to receive or send.
-const reader = z
-  .object({ IG_ACCESS_TOKEN: z.string().min(1), IG_ACCOUNT_ID: z.string().regex(/^\d+$/), META_APP_SECRET: z.string().min(1) })
-  .safeParse(process.env);
-export const meta = reader.success
-  ? metaClient({
-      url: "https://graph.facebook.com/v27.0",
-      token: reader.data.IG_ACCESS_TOKEN,
-      secret: reader.data.META_APP_SECRET,
-      accountId: reader.data.IG_ACCOUNT_ID,
-    })
-  : null;
+/**
+ * The Instagram accounts: IG_ACCESS_TOKEN and IG_ACCOUNT_ID, then the same with _2, _3 and so on. This is enough to
+ * read their Reels, but not to receive or send.
+ */
+export const accounts = Object.keys(process.env)
+  .flatMap((key) => /^IG_ACCESS_TOKEN(|_\d+)$/.exec(key)?.[1] ?? [])
+  .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
+  .flatMap((n) => {
+    const [token, id, secret] = [process.env[`IG_ACCESS_TOKEN${n}`], process.env[`IG_ACCOUNT_ID${n}`], process.env.META_APP_SECRET];
+    if (!token) return [];
+    if (secret && /^\d+$/.test(id ?? "")) return [{ id: id!, meta: metaClient({ url: "https://graph.facebook.com/v27.0", token, secret, accountId: id! }) }];
+    console.error(`IG_ACCESS_TOKEN${n} is ignored: it needs ${secret ? `IG_ACCOUNT_ID${n}, numbers only` : "META_APP_SECRET"}`);
+    return [];
+  })
+  .filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i);
 
-let account = { name: null as string | null, until: 0 };
-/** The connected account's username, or null. Kept for a day (a minute after a failure), because a public page uses it. */
-export async function accountName() {
-  if (meta && Date.now() > account.until) {
-    account.until = Date.now() + 60_000; // other visitors don't ask at the same time
-    try {
-      account = { name: await meta.username(), until: Date.now() + 86_400_000 };
-    } catch (e) {
-      console.error("username:", safeError(e));
-    }
-  }
-  return account.name;
+const COOKIE = "account";
+/** The account the owner is looking at. Only for showing pages: a change must name its account, because another tab may have switched. */
+export const currentAccount = cache(async () => {
+  const id = (await cookies()).get(COOKIE)?.value;
+  return accounts.find((a) => a.id === id) ?? accounts[0] ?? { id: "", meta: null }; // "" matches nothing in the database
+});
+export const chooseAccount = async (id: string) =>
+  (await cookies()).set(COOKIE, id, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 31_536_000 });
+
+/** Checks an account ID that came from the browser. */
+export function ownAccount(id: unknown) {
+  const account = accounts.find((a) => a.id === id);
+  if (!account) throw new Error("Unknown account");
+  return account;
 }
+
+/** The accounts with their names. A new one has no name until the worker has run once. */
+export const listAccounts = cache(async () => {
+  const rows = await db.select({ id: settings.accountId, username: settings.username, stopped: isNotNull(settings.pauseReason) }).from(settings);
+  return accounts.map(({ id }, i) => {
+    const row = rows.find((r) => r.id === id);
+    return { id, username: row?.username ?? null, label: row?.username ? `@${row.username}` : `Account ${i + 1}`, stopped: Boolean(row?.stopped) };
+  });
+});
 
 // Left out of every environment until launch. Without all of them the webhook answers 404 and the worker does nothing.
 const instagramEnv = z
   .object({
-    IG_ACCESS_TOKEN: z.string().min(1),
-    IG_ACCOUNT_ID: z.string().regex(/^\d+$/),
     IG_TOKEN_VERSION: z.coerce.number().int().positive(), // raise it with every new token
     META_APP_SECRET: z.string().min(1),
     WEBHOOK_VERIFY_TOKEN: z.string().min(16),
   })
   .safeParse(process.env);
-export const instagram = instagramEnv.success ? instagramEnv.data : null;
+export const instagram = instagramEnv.success && accounts.length ? instagramEnv.data : null;
 
-export const workerDeps: Deps | null = instagram && meta && {
-  db,
-  appUrl: env.APP_URL ?? env.BETTER_AUTH_URL, // the address in link buttons
-  tokenVersion: instagram.IG_TOKEN_VERSION,
-  meta,
-};
+const namedUntil = new Map<string, number>();
+/** Keeps an account's username up to date, once a day. */
+async function saveName({ id, meta }: (typeof accounts)[number]) {
+  if (Date.now() < (namedUntil.get(id) ?? 0)) return;
+  const username = await meta.username();
+  if (username) await db.update(settings).set({ username }).where(eq(settings.accountId, id));
+  namedUntil.set(id, Date.now() + 86_400_000);
+}
 
-/** Sends what's due, then arranges to be called again for the rest. */
+/** Sends what's due for every account, then arranges to be called again for the rest. */
 export async function runWorker() {
   await cleanUp(db, new Date()).catch((e) => console.error("clean-up:", safeError(e)));
-  if (!workerDeps) return console.log("worker: Instagram isn't connected");
-  const next = await work(workerDeps).catch((e) => {
-    throw new Error(safeError(e)); // the queue logs this and tries again
-  });
-  if (next !== null && next < 3_600_000) await wake(next); // the 15-minute schedule covers anything later
+  if (!instagram) return console.log("worker: Instagram isn't connected");
+  const appUrl = env.APP_URL ?? env.BETTER_AUTH_URL; // the address in link buttons
+  // Side by side, so a long line or a problem in one account doesn't hold up the others.
+  const results = await Promise.allSettled(
+    accounts.map(async (a) => {
+      const next = await work({ db, appUrl, accountId: a.id, meta: a.meta, tokenVersion: instagram.IG_TOKEN_VERSION });
+      await saveName(a).catch((e) => console.error("username:", safeError(e)));
+      return next;
+    }),
+  );
+  const next = Math.min(...results.map((r) => (r.status === "fulfilled" ? (r.value ?? Infinity) : Infinity)));
+  if (next < 3_600_000) await wake(next); // the 15-minute schedule covers anything later
+  const failed = results.find((r) => r.status === "rejected");
+  if (failed) throw new Error(safeError(failed.reason)); // the queue logs this and tries again
 }
 
 /** Asks Vercel Queues to run the worker. The message is only a nudge: all the work is in Postgres. */

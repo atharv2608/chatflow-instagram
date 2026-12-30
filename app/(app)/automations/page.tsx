@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { listAutomations } from "@/lib/automations";
 import { formatDateTime, formatNumber, formatRate } from "@/lib/format";
-import { db, requireOwner } from "@/lib/server";
+import { currentAccount, db, requireOwner } from "@/lib/server";
 import { Icon } from "../../icons";
 import { StatusBadge } from "../status";
 import { Thumb } from "../thumb";
@@ -19,7 +19,7 @@ export default async function AutomationsPage({ searchParams }: PageProps<"/auto
   const filter: Filter = typeof params.status === "string" && params.status in FILTERS ? (params.status as Filter) : "all";
 
   // ponytail: filtered in memory, because one person won't have thousands of automations
-  const all = await listAutomations(db);
+  const all = await listAutomations(db, (await currentAccount()).id);
   const matches = (f: Filter, status: string) => (f === "all" ? status !== "archived" : status === f);
   const needle = query.trim().toLowerCase();
   const rows = all.filter((a) => matches(filter, a.status) && (!needle || [a.name, a.caption, ...a.keywords].some((t) => t?.toLowerCase().includes(needle))));

@@ -2,7 +2,7 @@
 
 When someone comments a keyword on your Instagram Reel, ChatFlow DMs them a button, checks that they follow you, and sends them your content. You build and track everything in a web app. It uses only Meta's official API.
 
-Each copy serves **one owner and one Instagram account**, so everyone who uses it sets up their own.
+Each copy serves **one owner**, with one or more Instagram accounts of their own. Everyone else who wants to use it sets up their own copy.
 
 | Doc | Read it for |
 |---|---|
@@ -118,7 +118,25 @@ This is the longest step.
 3. From your second account, which shouldn't follow you yet, comment the keyword. Look in **Message requests** too.
 4. Watch it arrive in **Activity**.
 
-To stop everything at any time: **Settings > Pause Everything**.
+To stop everything at any time: **Settings > Pause Everything**. With several accounts, each has its own pause button.
+
+### Add another Instagram account
+
+For accounts that belong to you. They share the site, the database, the Meta app and the sign-in. Automations, Reels, numbers, limits and the pause button are separate.
+
+1. Make sure the account is public and a **Business or Creator** account.
+2. In the same Meta app, repeat the Instagram Tester invite and the token from [docs/meta-setup.md](docs/meta-setup.md) for it, and turn on its **Webhook Subscription**.
+3. Add two values on Vercel, and in `.env.local` if you also use your own computer. A third account uses `_3`, and so on:
+
+   | Name | Value |
+   |---|---|
+   | `IG_ACCESS_TOKEN_2` | Its token |
+   | `IG_ACCOUNT_ID_2` | Its ID. Use the command in step 4, with `IG_ACCESS_TOKEN_2` in place of `IG_ACCESS_TOKEN` |
+
+4. Redeploy. An account switcher appears above the menu. The name can take 15 minutes to show; until then it says "Account 2".
+5. Switch to the new account, build an automation, and press **Settings > Turn Sending On**. A new account always starts paused.
+
+The privacy page then names all your accounts, so anyone can see that they have the same owner.
 
 ### Environment variables
 
@@ -132,7 +150,8 @@ To stop everything at any time: **Settings > Pause Everything**.
 | `DATABASE_CA_CERT` | Supabase's SSL certificate, all of it |
 | `IG_ACCESS_TOKEN` | Lets ChatFlow act for your Instagram account |
 | `IG_ACCOUNT_ID` | Your Instagram account's ID, numbers only |
-| `IG_TOKEN_VERSION` | Start at `1` and raise it by one with every new token. Live site only |
+| `IG_ACCESS_TOKEN_2`, `IG_ACCOUNT_ID_2` | Only for a [second account](#add-another-instagram-account) |
+| `IG_TOKEN_VERSION` | Start at `1` and raise it by one with every new token, whichever account it's for. Live site only |
 | `META_APP_SECRET` | Proves that events come from Meta |
 | `WEBHOOK_VERIFY_TOKEN` | Random, 16 characters or more. Meta needs the same one |
 

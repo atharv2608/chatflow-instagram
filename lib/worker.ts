@@ -10,7 +10,7 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** Meta allows 750 private replies an hour. Every attempt is counted, even failed ones. */
+/** Meta allows each account 750 private replies an hour. Every attempt is counted, even failed ones. */
 export const FIRST_PER_HOUR = 700;
 const RETRY_MS = [30 * SECOND, 2 * MINUTE, 10 * MINUTE, 30 * MINUTE, HOUR];
 const STALE_MS = 90 * SECOND; // longer than any single step can take, so the worker that held it is gone
@@ -33,27 +33,32 @@ const laneOf = (step: Message["step"]) => laneNames.find((l) => LANES[l].steps.i
 export type Message = typeof messages.$inferSelect;
 export type Deps = {
   db: Db;
-  meta: Meta;
+  accountId: string;
+  meta: Meta; // must be the same account's
   appUrl: string;
   tokenVersion: number;
   now?: () => Date;
   sleep?: (ms: number) => Promise<unknown>;
 };
 
+const inLane = (accountId: string, name: Lane) => and(eq(lanes.accountId, accountId), eq(lanes.name, name));
+
 const later = (from: Date, ms: number) => new Date(from.getTime() + ms);
 
 /** When this lane next has something to do: a time in ms, or Infinity. */
-async function nextDue(db: Db, lane: Lane, now: Date): Promise<{ at: number; room: number }> {
+async function nextDue(db: Db, accountId: string, lane: Lane, now: Date): Promise<{ at: number; room: number }> {
   const { steps, batch } = LANES[lane];
   const [gate] = await db
     .select({ paused: settings.paused, blockedUntil: lanes.blockedUntil })
     .from(settings)
-    .leftJoin(lanes, eq(lanes.name, lane));
+    .leftJoin(lanes, inLane(accountId, lane))
+    .where(eq(settings.accountId, accountId));
   if (!gate || gate.paused) return { at: Infinity, room: 0 };
 
+  const mine = and(eq(messages.accountId, accountId), inArray(messages.step, steps));
   const [[queued], [held]] = [
-    await db.select({ at: min(messages.dueAt) }).from(messages).where(and(inArray(messages.step, steps), eq(messages.status, "queued"))),
-    await db.select({ at: min(messages.startedAt) }).from(messages).where(and(inArray(messages.step, steps), inArray(messages.status, ["claimed", "sending"]))),
+    await db.select({ at: min(messages.dueAt) }).from(messages).where(and(mine, eq(messages.status, "queued"))),
+    await db.select({ at: min(messages.startedAt) }).from(messages).where(and(mine, inArray(messages.status, ["claimed", "sending"]))),
   ];
   let at = Math.min(queued?.at?.getTime() ?? Infinity, held?.at ? held.at.getTime() + STALE_MS : Infinity);
   if (at === Infinity) return { at, room: 0 };
@@ -64,7 +69,7 @@ async function nextDue(db: Db, lane: Lane, now: Date): Promise<{ at: number; roo
     const [used] = await db
       .select({ n: count(), oldest: min(messages.startedAt) })
       .from(messages)
-      .where(and(eq(messages.step, "first_dm"), gt(messages.startedAt, later(now, -HOUR))));
+      .where(and(mine, gt(messages.startedAt, later(now, -HOUR))));
     room = Math.min(batch, FIRST_PER_HOUR - (used?.n ?? 0));
     if (room <= 0) at = Math.max(at, used!.oldest!.getTime() + HOUR + 1);
   }
@@ -72,17 +77,17 @@ async function nextDue(db: Db, lane: Lane, now: Date): Promise<{ at: number; roo
 }
 
 /** Reserves the next messages in a lane. Postgres makes sure no two workers get the same one. */
-async function claim(db: Db, lane: Lane, now: Date): Promise<{ rows: Message[]; next: number }> {
+async function claim(db: Db, accountId: string, lane: Lane, now: Date): Promise<{ rows: Message[]; next: number }> {
   const { steps } = LANES[lane];
-  const inLane = inArray(messages.step, steps);
+  const mine = and(eq(messages.accountId, accountId), inArray(messages.step, steps));
   return db.transaction(async (tx) => {
-    // One claimer at a time per lane, so that two workers can't both use the last of the hourly limit.
-    await tx.execute(sql`select pg_advisory_xact_lock(${7000 + laneNames.indexOf(lane)})`);
-    const { at, room } = await nextDue(tx, lane, now);
+    // One claimer at a time per account and lane, so that two workers can't both use the last of the hourly limit.
+    await tx.execute(sql`select pg_advisory_xact_lock(${7000 + laneNames.indexOf(lane)}, hashtext(${accountId}))`);
+    const { at, room } = await nextDue(tx, accountId, lane, now);
     if (at > now.getTime()) return { rows: [], next: at };
 
     // Left behind by a worker that died. "claimed" was never sent. "sending" might have been.
-    const stale = and(inLane, lt(messages.startedAt, later(now, -STALE_MS)));
+    const stale = and(mine, lt(messages.startedAt, later(now, -STALE_MS)));
     await tx.update(messages).set({ status: "queued", startedAt: null }).where(and(stale, eq(messages.status, "claimed")));
     for (const row of await tx.select().from(messages).where(and(stale, eq(messages.status, "sending"))))
       await settleUnknown(tx, row, "worker stopped", now);
@@ -106,7 +111,7 @@ async function claim(db: Db, lane: Lane, now: Date): Promise<{ rows: Message[]; 
     const picked = await tx
       .select({ id: messages.id, runId: messages.runId, step: messages.step })
       .from(messages)
-      .where(and(inLane, eq(messages.status, "queued"), lte(messages.dueAt, now), lane === "answers" ? or(eq(messages.step, "follow_ask"), notExists(busy)) : undefined))
+      .where(and(mine, eq(messages.status, "queued"), lte(messages.dueAt, now), lane === "answers" ? or(eq(messages.step, "follow_ask"), notExists(busy)) : undefined))
       .orderBy(...(lane === "first" ? [desc(messages.eventAt), desc(messages.id)] : [asc(messages.dueAt), asc(messages.id)]))
       .limit(room)
       .for("update", { skipLocked: true });
@@ -136,7 +141,7 @@ async function skip(db: Db, row: Message, reason: string, now: Date) {
 const retry = (db: Db, row: Message, dueAt: Date, { kind = row.kind, tries = row.tries } = {}) =>
   db
     .insert(messages)
-    .values({ runId: row.runId, trigger: row.trigger, step: row.step, attempt: row.attempt + 1, tries, kind, eventAt: row.eventAt, dueAt })
+    .values({ accountId: row.accountId, runId: row.runId, trigger: row.trigger, step: row.step, attempt: row.attempt + 1, tries, kind, eventAt: row.eventAt, dueAt })
     .onConflictDoNothing();
 
 /** Always taken before changing a message, in the same order as ingest(), so the two can't deadlock. */
@@ -185,15 +190,15 @@ export async function confirm(db: Db, id: number, sent: { metaId: string | null;
       .select({ run: runs, version: automationVersions, forceAsk: settings.forceAsk })
       .from(runs)
       .innerJoin(automationVersions, eq(automationVersions.id, runs.versionId))
-      .innerJoin(settings, eq(settings.id, 1))
+      .innerJoin(settings, eq(settings.accountId, runs.accountId))
       .where(eq(runs.id, row.runId));
     if (!found) return;
     const { run, version, forceAsk } = found;
-    const next = { runId: run.id, trigger: row.trigger, eventAt: row.eventAt, dueAt: now };
+    const next = { accountId: run.accountId, runId: run.id, trigger: row.trigger, eventAt: row.eventAt, dueAt: now };
 
     if (row.step === "first_dm") {
       await tx.update(runs).set({ firstDmAt: run.firstDmAt ?? now, recipientId: run.recipientId ?? sent.recipientId }).where(eq(runs.id, run.id));
-      await tx.update(lanes).set({ failures: 0 }).where(and(eq(lanes.name, "first"), gt(lanes.failures, 0)));
+      await tx.update(lanes).set({ failures: 0 }).where(and(inLane(run.accountId, "first"), gt(lanes.failures, 0)));
       if (version.publicReplies.length) await tx.insert(messages).values({ ...next, step: "public_reply" }).onConflictDoNothing();
     }
     if (row.kind === "prompt") await tx.update(runs).set({ promptedAt: now }).where(eq(runs.id, run.id));
@@ -227,12 +232,12 @@ async function onFailure(db: Db, row: Message, error: MetaError, now: Date): Pro
     const lane = laneOf(row.step);
     if (error.kind === "limited") {
       const until = later(now, error.retryMs);
-      await blockLane(tx, lane, until, error.message);
+      await blockLane(tx, row.accountId, lane, until, error.message);
       await retry(tx, row, until);
       return true;
     }
     if (error.kind === "auth" || error.kind === "blocked") {
-      await tx.update(settings).set({ paused: true, pauseReason: error.message });
+      await tx.update(settings).set({ paused: true, pauseReason: error.message }).where(eq(settings.accountId, row.accountId));
       await retry(tx, row, now);
       return true;
     }
@@ -266,19 +271,19 @@ async function onFailure(db: Db, row: Message, error: MetaError, now: Date): Pro
 
     const [l] = await tx
       .insert(lanes)
-      .values({ name: lane, failures: 1 })
-      .onConflictDoUpdate({ target: lanes.name, set: { failures: sql`${lanes.failures} + 1` } })
+      .values({ accountId: row.accountId, name: lane, failures: 1 })
+      .onConflictDoUpdate({ target: [lanes.accountId, lanes.name], set: { failures: sql`${lanes.failures} + 1` } })
       .returning({ failures: lanes.failures });
     if (l!.failures < FAILURES_TO_STOP) return false;
-    await blockLane(tx, lane, later(now, 3650 * DAY), `${l!.failures} failures in a row, last: ${error.message}`); // until the owner resumes it
+    await blockLane(tx, row.accountId, lane, later(now, 3650 * DAY), `${l!.failures} failures in a row, last: ${error.message}`); // until the owner resumes it
     return true;
   });
 }
 
 /** Only ever makes a block longer: a short one must not replace the time Meta stated. */
-const blockLane = (db: Db, name: Lane, blockedUntil: Date, reason: string) =>
-  db.insert(lanes).values({ name, blockedUntil, reason }).onConflictDoUpdate({
-    target: lanes.name,
+const blockLane = (db: Db, accountId: string, name: Lane, blockedUntil: Date, reason: string) =>
+  db.insert(lanes).values({ accountId, name, blockedUntil, reason }).onConflictDoUpdate({
+    target: [lanes.accountId, lanes.name],
     set: { blockedUntil, reason },
     setWhere: or(isNull(lanes.blockedUntil), lt(lanes.blockedUntil, blockedUntil)),
   });
@@ -292,7 +297,7 @@ async function handle(d: Deps, row: Message): Promise<boolean> {
     .select({ run: runs, version: automationVersions, forceAsk: settings.forceAsk })
     .from(runs)
     .innerJoin(automationVersions, eq(automationVersions.id, runs.versionId))
-    .innerJoin(settings, eq(settings.id, 1))
+    .innerJoin(settings, eq(settings.accountId, runs.accountId))
     .where(eq(runs.id, row.runId));
   if (!found) return false;
   const { run, version } = found;
@@ -316,7 +321,7 @@ async function handle(d: Deps, row: Message): Promise<boolean> {
     // It has been sent, so try hard to record that.
     await confirm(db, row.id, sent, clock()).catch(() => confirm(db, row.id, sent, clock()));
     if (sent.percent < 80) return false;
-    await blockLane(db, laneOf(row.step), later(clock(), 5 * MINUTE), `${sent.percent}% of Meta's limit used`);
+    await blockLane(db, row.accountId, laneOf(row.step), later(clock(), 5 * MINUTE), `${sent.percent}% of Meta's limit used`);
     return true;
   };
 
@@ -421,7 +426,7 @@ const defaultSleep = (ms: number) => new Promise((resolve) => setTimeout(resolve
 /** Does one batch of a lane. Returns when that lane next has work, in ms: 0 for now, Infinity for nothing. */
 export async function tick(d: Deps, lane: Lane): Promise<number> {
   const clock = d.now ?? (() => new Date());
-  const { rows, next } = await claim(d.db, lane, clock());
+  const { rows, next } = await claim(d.db, d.accountId, lane, clock());
   let stop = false;
   await Promise.all(
     rows.map(async (row, i) => {
@@ -441,16 +446,18 @@ export async function tick(d: Deps, lane: Lane): Promise<number> {
   return rows.length ? 0 : next;
 }
 
-/** Runs until there's nothing left to do soon. Returns the ms until more work is due, or null. */
+/** Sends one account's messages until there's nothing left to do soon. Returns the ms until more work is due, or null. */
 export async function work(d: Deps, budgetMs = 200 * SECOND): Promise<number | null> {
   const clock = d.now ?? (() => new Date());
   const lease = () => later(clock(), STALE_MS);
-  // Only one worker at a time, and never one with an older Instagram token than the database has seen.
+  const account = eq(settings.accountId, d.accountId);
+  await d.db.insert(settings).values({ accountId: d.accountId }).onConflictDoNothing(); // a new account starts paused
+  // Only one worker at a time per account, and never one with an older Instagram token than the database has seen.
   const [mine] = await d.db
     .update(settings)
     .set({ workerUntil: lease(), tokenVersion: d.tokenVersion })
-    .where(and(or(isNull(settings.workerUntil), lt(settings.workerUntil, clock())), lte(settings.tokenVersion, d.tokenVersion)))
-    .returning({ id: settings.id });
+    .where(and(account, or(isNull(settings.workerUntil), lt(settings.workerUntil, clock())), lte(settings.tokenVersion, d.tokenVersion)))
+    .returning({ id: settings.accountId });
   if (!mine) return null;
 
   const stopAt = clock().getTime() + budgetMs;
@@ -469,17 +476,17 @@ export async function work(d: Deps, budgetMs = 200 * SECOND): Promise<number | n
           if (done) return;
           if (now - renewedAt > 20 * SECOND) {
             renewedAt = now;
-            await d.db.update(settings).set({ workerUntil: lease() });
+            await d.db.update(settings).set({ workerUntil: lease() }).where(account);
           }
           if (next[lane] > 0) await (d.sleep ?? defaultSleep)(SECOND);
         }
       }),
     );
   } finally {
-    await d.db.update(settings).set({ workerUntil: null });
+    await d.db.update(settings).set({ workerUntil: null }).where(account);
   }
   // Look once more, after giving up the lease. See the end of ingest().
-  const due = await Promise.all(laneNames.map(async (lane) => (await nextDue(d.db, lane, clock())).at));
+  const due = await Promise.all(laneNames.map(async (lane) => (await nextDue(d.db, d.accountId, lane, clock())).at));
   const soonest = Math.min(...due);
   return soonest === Infinity ? null : Math.max(0, soonest - clock().getTime());
 }

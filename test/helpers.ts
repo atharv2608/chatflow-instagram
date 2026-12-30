@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -12,6 +13,7 @@ import * as schema from "../lib/schema";
 import { type Deps, type Lane, tick } from "../lib/worker";
 
 export const ME = "17840000000000000";
+export const OTHER = "17849999999999999"; // a second account of the same owner
 export const HOUR = 3_600_000;
 /** A real Postgres server, for tests that need several connections. Without it they're skipped. */
 export const REAL_DB = process.env.TEST_DATABASE_URL;
@@ -103,46 +105,48 @@ export async function addAutomation(
   a: Partial<typeof schema.automations.$inferInsert> = {},
   v: Partial<typeof schema.automationVersions.$inferInsert> = {},
 ) {
-  const [automation] = await db.insert(schema.automations).values({ name: "Test", status: "live", mediaId: "REEL", keywords: ["TOOLS"], ...a }).returning();
+  const [automation] = await db.insert(schema.automations).values({ accountId: ME, name: "Test", status: "live", mediaId: "REEL", keywords: ["TOOLS"], ...a }).returning();
   const [version] = await db.insert(schema.automationVersions).values({ ...VERSION, ...v, automationId: automation!.id }).returning();
-  await db.update(schema.automations).set({ versionId: version!.id });
+  await db.update(schema.automations).set({ versionId: version!.id }).where(eq(schema.automations.id, automation!.id));
   return automation!;
 }
 
-export async function setup() {
-  const { db, close } = await testDb();
-  await db.update(schema.settings).set({ paused: false });
-  const clock = { now: new Date("2027-01-10T06:00:00Z") };
-  const ig = fakeInstagram(clock);
+/** One connected account. Pass another's setup to add a second account to the same database. */
+export async function setup(first?: { db: Db; close: () => Promise<void>; clock: { now: Date }; ig: Fake }, me = ME) {
+  const { db, close } = first ?? (await testDb());
+  await db.insert(schema.settings).values({ accountId: me, paused: false });
+  const clock = first?.clock ?? { now: new Date("2027-01-10T06:00:00Z") };
+  const ig = first?.ig ?? fakeInstagram(clock);
   const deps: Deps = {
     db,
+    accountId: me,
     appUrl: "https://chatflow.test",
     tokenVersion: 1,
     now: () => clock.now,
     sleep: async () => {},
-    meta: metaClient({ url: "https://graph.test", token: "t", secret: "s", accountId: ME }),
+    meta: metaClient({ url: "https://graph.test", token: "t", secret: "s", accountId: me }),
   };
 
-  let n = 0;
+  let n = me === ME ? 0 : 1000;
   const seconds = () => Math.floor(clock.now.getTime() / 1000);
-  const receiveAll = (entry: object[]) => ingest(db, parseEvents(JSON.parse(JSON.stringify({ entry })), ME, clock.now), clock.now);
+  const receiveAll = (entry: object[]) => ingest(db, me, parseEvents(JSON.parse(JSON.stringify({ entry })), me, clock.now), clock.now);
   const receive = (entry: object) => receiveAll([entry]);
-  const messaging = (from: string, rest: object, to = ME) =>
-    receive({ id: ME, time: clock.now.getTime(), messaging: [{ sender: { id: from }, recipient: { id: to }, timestamp: clock.now.getTime(), ...rest }] });
+  const messaging = (from: string, rest: object, to = me) =>
+    receive({ id: me, time: clock.now.getTime(), messaging: [{ sender: { id: from }, recipient: { id: to }, timestamp: clock.now.getTime(), ...rest }] });
 
   return {
     db, close, clock, ig, deps, receive, receiveAll,
     pass: (ms: number) => { clock.now = new Date(clock.now.getTime() + ms); },
     comment: (person: string, text: string, { id = `c${++n}`, media = "REEL", ...from }: Record<string, string> = {}) =>
-      receive({ id: ME, time: seconds(), changes: [{ field: "comments", value: { id, text, from: { id: person, username: "someone", ...from }, media: { id: media, media_product_type: "REELS" } } }] }),
+      receive({ id: me, time: seconds(), changes: [{ field: "comments", value: { id, text, from: { id: person, username: "someone", ...from }, media: { id: media, media_product_type: "REELS" } } }] }),
     tap: (person: string, payload: string, mid = `t${++n}`) => messaging(person, { postback: { mid, title: "x", payload } }),
     dm: (person: string, text: string, mid = `d${++n}`) => messaging(person, { message: { mid, text } }),
-    echo: (person: string, text: string) => messaging(ME, { message: { mid: `e${++n}`, text, is_echo: true } }, person),
+    echo: (person: string, text: string) => messaging(me, { message: { mid: `e${++n}`, text, is_echo: true } }, person),
     /** Does everything that's due right now. */
     drain: async (only?: Lane[]) => {
       for (const lane of only ?? (["answers", "first", "public", "answers"] as const)) while ((await tick(deps, lane)) === 0);
     },
-    runs: () => db.select().from(schema.runs).orderBy(schema.runs.startedAt),
-    messages: () => db.select().from(schema.messages).orderBy(schema.messages.id),
+    runs: () => db.select().from(schema.runs).where(eq(schema.runs.accountId, me)).orderBy(schema.runs.startedAt),
+    messages: () => db.select().from(schema.messages).where(eq(schema.messages.accountId, me)).orderBy(schema.messages.id),
   };
 }

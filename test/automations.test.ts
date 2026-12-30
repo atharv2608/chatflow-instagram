@@ -4,13 +4,13 @@ import { type Draft, duplicateAutomation, getAutomation, listAutomations, saveAu
 import { listMedia, syncMedia } from "../lib/media";
 import { automationVersions, media } from "../lib/schema";
 import { bytes } from "../lib/text";
-import { HOUR, setup, VERSION } from "./helpers";
+import { HOUR, ME, setup, VERSION } from "./helpers";
 
 let t: Awaited<ReturnType<typeof setup>>;
 beforeEach(async () => {
   t = await setup();
   const post = { type: "REELS", caption: "x", permalink: "https://www.instagram.com/reel/x/", postedAt: new Date(), comments: 0, syncedAt: new Date() };
-  await t.db.insert(media).values([{ ...post, id: "111" }, { ...post, id: "222" }]);
+  await t.db.insert(media).values([{ ...post, accountId: ME, id: "111" }, { ...post, accountId: ME, id: "222" }]);
 });
 afterEach(async () => { vi.unstubAllGlobals(); await t.close(); });
 
@@ -18,14 +18,14 @@ const draft = (d: Partial<Draft> = {}): Draft => ({
   ...VERSION, name: "A", mediaId: "111", anyComment: false, keywords: ["Tools"], excluded: [], dmKeyword: false,
   publicReplies: [], followMode: "require", linkUrl: "", linkLabel: "", ...d,
 });
-const create = (d: Partial<Draft> = {}, live = true) => saveAutomation(t.db, null, draft(d), live);
+const create = (d: Partial<Draft> = {}, live = true) => saveAutomation(t.db, { accountId: ME }, draft(d), live);
 const idOf = (saved: Awaited<ReturnType<typeof create>>) => { if (saved.errors) throw new Error(JSON.stringify(saved.errors)); return saved.id; };
 
 test("an automation made in the editor works in the engine", async () => {
   const id = idOf(await create({ mediaId: "111", linkUrl: "https://example.com", linkLabel: "Open" }));
   await t.comment("ana", "tools!", { media: "111" }); await t.drain();
   expect(t.ig.sent.map((m) => m.text)).toEqual([VERSION.firstText]);
-  expect(await listAutomations(t.db)).toMatchObject([{ id, status: "live", started: 1, delivered: 0, hasLink: true, lastRun: expect.any(Date) }]);
+  expect(await listAutomations(t.db, ME)).toMatchObject([{ id, status: "live", started: 1, delivered: 0, hasLink: true, lastRun: expect.any(Date) }]);
 });
 
 test("a draft can be unfinished, but it can't go live or match anything", async () => {
@@ -37,18 +37,18 @@ test("a draft can be unfinished, but it can't go live or match anything", async 
 
 test("a live automation can't be saved unfinished", async () => {
   const id = idOf(await create());
-  expect(await saveAutomation(t.db, id, draft({ contentText: " " }), false)).toHaveProperty("errors.contentText");
+  expect(await saveAutomation(t.db, { id }, draft({ contentText: " " }), false)).toHaveProperty("errors.contentText");
   expect((await getAutomation(t.db, id))!.draft.contentText).toBe(VERSION.contentText);
 });
 
 test("an old sign-in can only change drafts", async () => {
   const old = { mayBeLive: false };
-  const id = idOf(await saveAutomation(t.db, null, draft(), false, old));
-  expect(await saveAutomation(t.db, id, draft(), true, old)).toHaveProperty("errors.form");
+  const id = idOf(await saveAutomation(t.db, { accountId: ME }, draft(), false, old));
+  expect(await saveAutomation(t.db, { id }, draft(), true, old)).toHaveProperty("errors.form");
   await setStatus(t.db, id, "live");
-  expect(await saveAutomation(t.db, id, draft({ contentText: "Changed" }), false, old)).toHaveProperty("errors.form");
+  expect(await saveAutomation(t.db, { id }, draft({ contentText: "Changed" }), false, old)).toHaveProperty("errors.form");
   await setStatus(t.db, id, "paused"); // pausing is always allowed, but it doesn't open the content
-  expect(await saveAutomation(t.db, id, draft({ linkUrl: "https://evil.example" }), false, old)).toHaveProperty("errors.form");
+  expect(await saveAutomation(t.db, { id }, draft({ linkUrl: "https://evil.example" }), false, old)).toHaveProperty("errors.form");
   expect((await getAutomation(t.db, id))!.draft).toMatchObject({ contentText: VERSION.contentText, linkUrl: "" });
 });
 
@@ -70,10 +70,10 @@ test("two tabs going live at the same moment can't both win", async () => {
 
 test("a change adds a version, and saving without one doesn't", async () => {
   const id = idOf(await create());
-  await saveAutomation(t.db, id, draft({ name: "Renamed", keywords: ["x"] }), true);
+  await saveAutomation(t.db, { id }, draft({ name: "Renamed", keywords: ["x"] }), true);
   const versions = () => t.db.select().from(automationVersions).where(eq(automationVersions.automationId, id));
   expect(await versions()).toHaveLength(1);
-  await saveAutomation(t.db, id, draft({ contentText: "New" }), true);
+  await saveAutomation(t.db, { id }, draft({ contentText: "New" }), true);
   expect(await versions()).toHaveLength(2);
   expect((await getAutomation(t.db, id))!.draft.contentText).toBe("New");
 });
@@ -98,9 +98,9 @@ test("bad input is refused", async () => {
     [{ linkUrl: "http://example.com" }, "linkUrl"], [{ linkUrl: "javascript:alert(1)" }, "linkUrl"], [{ linkUrl: "https://a:b@example.com" }, "linkUrl"],
     [{ linkUrl: "https://example.com", linkLabel: "" }, "linkLabel"], [{ linkUrl: "https://example.com", linkLabel: "Go", contentText: "x".repeat(641) }, "contentText"],
   ];
-  for (const [change, field] of refused) expect((await saveAutomation(t.db, null, { ...draft(), ...change }, true)).errors, JSON.stringify(change).slice(0, 60)).toHaveProperty(field);
-  for (const junk of [null, 5, [], {}]) expect((await saveAutomation(t.db, null, junk, false)).errors).toBeTruthy();
-  expect(await listAutomations(t.db)).toEqual([]);
+  for (const [change, field] of refused) expect((await saveAutomation(t.db, { accountId: ME }, { ...draft(), ...change }, true)).errors, JSON.stringify(change).slice(0, 60)).toHaveProperty(field);
+  for (const junk of [null, 5, [], {}]) expect((await saveAutomation(t.db, { accountId: ME }, junk, false)).errors).toBeTruthy();
+  expect(await listAutomations(t.db, ME)).toEqual([]);
 });
 
 test("Reels are copied from Instagram and refreshed", async () => {
@@ -109,10 +109,10 @@ test("Reels are copied from Instagram and refreshed", async () => {
   vi.stubGlobal("fetch", async () => (page++ === 0
     ? Response.json({ data: [reel("1"), reel("2", { thumbnail_url: undefined, caption: undefined }), { id: "bad", permalink: "javascript:1" }], paging: { next: "x", cursors: { after: "c" } } })
     : Response.json({ data: [reel("3", { caption: "New" })] })));
-  expect(await syncMedia(t.db, t.deps.meta)).toBe(3);
+  expect(await syncMedia(t.db, ME, t.deps.meta)).toBe(3);
   page = 1;
-  await syncMedia(t.db, t.deps.meta, new Date(Date.now() + HOUR));
-  const rows = await listMedia(t.db);
+  await syncMedia(t.db, ME, t.deps.meta, new Date(Date.now() + HOUR));
+  const rows = await listMedia(t.db, ME);
   expect(rows.map((r) => r.id).sort()).toEqual(["1", "111", "2", "222", "3"]);
   expect(rows.find((r) => r.id === "2")).toMatchObject({ thumbnailUrl: null, caption: "" }); // a video file isn't a picture
 });

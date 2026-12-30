@@ -7,6 +7,8 @@ import postgres from "postgres";
 const url = new URL(process.env.DATABASE_URL);
 url.port = "5432";
 const sql = postgres(url.href, { max: 1, ssl: { ca: process.env.DATABASE_CA_CERT } });
+// Read by 0003_accounts.sql
+await sql`select set_config('chatflow.account_id', ${process.env.IG_ACCOUNT_ID ?? ""}, false)`;
 await migrate(drizzle(sql), { migrationsFolder: "drizzle" });
 await sql.end();
 console.log("Migrations applied");

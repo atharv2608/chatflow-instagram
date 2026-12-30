@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { isRunState, listRuns, type RunState } from "@/lib/insights";
-import { db, requireOwner } from "@/lib/server";
+import { currentAccount, db, requireOwner } from "@/lib/server";
 import { RunsTable, STATE_LABELS } from "../runs-table";
 
 export const metadata = { title: "Activity" };
@@ -10,7 +10,7 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
   const params = await searchParams;
   const state = isRunState(params.state) ? params.state : undefined;
   const page = Math.min(10_000, Math.max(1, Math.trunc(Number(params.page)) || 1));
-  const { rows, more } = await listRuns(db, new Date(), { state, page });
+  const { rows, more } = await listRuns(db, { accountId: (await currentAccount()).id }, new Date(), { state, page });
   const href = (s: RunState | undefined, p = 1) => ({ pathname: "/activity", query: { ...(s && { state: s }), ...(p > 1 && { page: p }) } });
 
   return (

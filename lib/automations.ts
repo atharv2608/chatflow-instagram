@@ -66,12 +66,12 @@ function parse(input: unknown, live: boolean): { data: z.output<typeof draftSche
   return { errors };
 }
 
-/** Two live automations must never compete for the same comment or DM. */
-async function conflict(tx: Db, id: string | null, a: { mediaId: string | null; anyComment: boolean; keywords: string[]; dmKeyword: boolean }): Promise<Errors | null> {
+/** Two live automations of one account must never compete for the same comment or DM. */
+async function conflict(tx: Db, accountId: string, id: string | null, a: { mediaId: string | null; anyComment: boolean; keywords: string[]; dmKeyword: boolean }): Promise<Errors | null> {
   const others = await tx
     .select()
     .from(automations)
-    .where(and(eq(automations.status, "live"), id ? ne(automations.id, id) : undefined));
+    .where(and(eq(automations.accountId, accountId), eq(automations.status, "live"), id ? ne(automations.id, id) : undefined));
   const mine = new Set(a.keywords.map(normalize));
   for (const o of others) {
     const shared = o.keywords.find((k) => mine.has(normalize(k)));
@@ -96,13 +96,20 @@ const contentOf = (a: z.output<typeof draftSchema>) => ({
   publicReplies: a.publicReplies,
 });
 
-/** Waits for any other change to automations to finish, so two can't both go live with the same keyword. */
-const lock = (tx: Db) => tx.select({ id: settings.id }).from(settings).for("update");
+/** Waits for any other change to this account's automations to finish, so two can't both go live with the same keyword. */
+async function lock(tx: Db, accountId: string) {
+  await tx.insert(settings).values({ accountId }).onConflictDoNothing();
+  await tx.select({ id: settings.accountId }).from(settings).where(eq(settings.accountId, accountId)).for("update");
+}
 
-/** Creates or changes an automation. A live one has to stay complete. Without mayBeLive, only drafts can be saved. */
-export async function saveAutomation(db: Db, id: string | null, input: unknown, goLive: boolean, { mayBeLive = true, now = new Date() } = {}): Promise<Saved> {
+/** Creates an automation in an account, or changes one. A live one has to stay complete. Without mayBeLive, only drafts can be saved. */
+export async function saveAutomation(db: Db, target: { accountId: string } | { id: string }, input: unknown, goLive: boolean, { mayBeLive = true, now = new Date() } = {}): Promise<Saved> {
   return db.transaction(async (tx) => {
-    await lock(tx);
+    const id = "id" in target ? target.id : null;
+    const [owner] = "id" in target ? await tx.select({ accountId: automations.accountId }).from(automations).where(eq(automations.id, target.id)) : [target];
+    if (!owner) return { errors: { form: "This automation no longer exists" } };
+    const { accountId } = owner;
+    await lock(tx, accountId);
     const [current] = id
       ? await tx.select().from(automations).leftJoin(automationVersions, eq(automationVersions.id, automations.versionId)).where(eq(automations.id, id))
       : [];
@@ -117,17 +124,17 @@ export async function saveAutomation(db: Db, id: string | null, input: unknown, 
     const a = parsed.data;
     if (live) {
       if (a.mediaId) {
-        const [post] = await tx.select({ id: media.id }).from(media).where(eq(media.id, a.mediaId));
+        const [post] = await tx.select({ id: media.id }).from(media).where(and(eq(media.id, a.mediaId), eq(media.accountId, accountId)));
         if (!post) return { errors: { mediaId: "That post wasn't found. Refresh the list and choose again" } };
       }
-      const errors = await conflict(tx, id, a);
+      const errors = await conflict(tx, accountId, id, a);
       if (errors) return { errors };
     }
 
     const rules = { name: a.name, mediaId: a.mediaId, anyComment: a.anyComment, keywords: a.keywords, excluded: a.excluded, dmKeyword: a.dmKeyword, status, updatedAt: now } as const;
     const [row] = current
       ? await tx.update(automations).set(rules).where(eq(automations.id, current.automations.id)).returning({ id: automations.id })
-      : await tx.insert(automations).values(rules).returning({ id: automations.id });
+      : await tx.insert(automations).values({ ...rules, accountId }).returning({ id: automations.id });
 
     // People in progress keep the version they started with, so a change adds a new one.
     const content = contentOf(a);
@@ -155,14 +162,14 @@ export async function getAutomation(db: Db, id: string) {
     publicReplies: v.publicReplies, firstText: v.firstText, buttonLabel: v.buttonLabel, followMode: v.followMode,
     followText: v.followText, followLabel: v.followLabel, contentText: v.contentText, linkUrl: v.linkUrl ?? "", linkLabel: v.linkLabel ?? "",
   };
-  return { id: a.id, status: a.status, post, draft };
+  return { id: a.id, accountId: a.accountId, status: a.status, post, draft };
 }
 
 /** Going live from the list runs the same checks as the editor. */
 export async function setStatus(db: Db, id: string, status: "live" | "paused" | "archived", now = new Date()): Promise<Saved> {
   if (status === "live") {
     const found = await getAutomation(db, id);
-    return found ? saveAutomation(db, id, found.draft, true, { now }) : { errors: { form: "This automation no longer exists" } };
+    return found ? saveAutomation(db, { id }, found.draft, true, { now }) : { errors: { form: "This automation no longer exists" } };
   }
   await db.update(automations).set({ status, updatedAt: now }).where(eq(automations.id, id));
   return { id };
@@ -171,12 +178,12 @@ export async function setStatus(db: Db, id: string, status: "live" | "paused" | 
 export async function duplicateAutomation(db: Db, id: string): Promise<Saved> {
   const found = await getAutomation(db, id);
   if (!found) return { errors: { form: "This automation no longer exists" } };
-  return saveAutomation(db, null, { ...found.draft, name: `${found.draft.name.slice(0, L.name - 7)} (copy)` }, false);
+  return saveAutomation(db, { accountId: found.accountId }, { ...found.draft, name: `${found.draft.name.slice(0, L.name - 7)} (copy)` }, false);
 }
 
 export type Status = (typeof automations.$inferSelect)["status"];
 
-export async function listAutomations(db: Db) {
+export async function listAutomations(db: Db, accountId: string) {
   const stats = db
     .select({
       automationId: runs.automationId,
@@ -209,5 +216,6 @@ export async function listAutomations(db: Db) {
     .leftJoin(automationVersions, eq(automationVersions.id, automations.versionId))
     .leftJoin(media, eq(media.id, automations.mediaId))
     .leftJoin(stats, eq(stats.automationId, automations.id))
+    .where(eq(automations.accountId, accountId))
     .orderBy(desc(automations.updatedAt));
 }

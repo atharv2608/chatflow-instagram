@@ -1,6 +1,6 @@
 import type { Draft } from "@/lib/automations";
 import { listMedia, mediaAge } from "@/lib/media";
-import { db, meta, requireOwner } from "@/lib/server";
+import { currentAccount, db, requireOwner } from "@/lib/server";
 import { Editor } from "../editor";
 
 export const metadata = { title: "New Automation" };
@@ -25,6 +25,7 @@ const STARTER: Draft = {
 
 export default async function NewAutomationPage() {
   await requireOwner();
-  const posts = await listMedia(db);
-  return <Editor id={null} status="draft" initial={STARTER} posts={posts} stale={meta !== null && (await mediaAge(db)) > 3_600_000} />;
+  const { id, meta } = await currentAccount();
+  const posts = await listMedia(db, id);
+  return <Editor key={id} target={{ accountId: id }} accountId={id} status="draft" initial={STARTER} posts={posts} stale={meta !== null && (await mediaAge(db, id)) > 3_600_000} />;
 }

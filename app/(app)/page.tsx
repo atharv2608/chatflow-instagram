@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { formatNumber, formatRate } from "@/lib/format";
 import { getDaily, getHealth, getTop, getTotals, parseRange } from "@/lib/insights";
-import { db, instagram, requireOwner } from "@/lib/server";
+import { currentAccount, db, instagram, requireOwner } from "@/lib/server";
 import { Attention } from "./attention";
 import { DailyChart } from "./daily-chart";
 import { RangePicker, Tiles } from "./stats";
@@ -14,10 +14,11 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   await requireOwner();
   const days = parseRange((await searchParams).days);
   const now = new Date();
-  const health = await getHealth(db, now);
-  const totals = await getTotals(db, days, now);
-  const daily = await getDaily(db, days, now);
-  const top = await getTop(db, days, now);
+  const { id: accountId } = await currentAccount();
+  const health = await getHealth(db, accountId, now);
+  const totals = await getTotals(db, { accountId }, days, now);
+  const daily = await getDaily(db, { accountId }, days, now);
+  const top = await getTop(db, accountId, days, now);
 
   return (
     <>
