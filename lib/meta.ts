@@ -1,0 +1,176 @@
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+
+const HOUR = 3_600_000;
+
+// ---- Receiving ----
+
+export type MetaEvent =
+  | { type: "comment"; key: string; at: Date; personId: string; username: string | null; commentId: string; mediaIds: string[]; text: string }
+  | { type: "tap"; key: string; at: Date; personId: string; runId: string }
+  | { type: "text"; key: string; at: Date; personId: string; text: string }
+  | { type: "echo"; at: Date; personId: string; metaId: string; text: string };
+
+export function validSignature(raw: Uint8Array, header: string | null, secret: string) {
+  const want = Buffer.from(`sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`);
+  const got = Buffer.from(header ?? "");
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+const str = (value: unknown) => (typeof value === "string" && value.length <= 5000 ? value : "");
+const list = (value: unknown): any[] => (Array.isArray(value) ? value : []);
+
+/** Turns a signed webhook body into the events we act on. Anything unexpected is left out. */
+export function parseEvents(body: any, accountId: string, now: Date): MetaEvent[] {
+  const events: MetaEvent[] = [];
+  for (const entry of list(body?.entry)) {
+    if (entry?.id !== accountId) continue;
+    const when = (value: unknown) => new Date(Number(value) < 1e12 ? Number(value) * 1000 : Number(value)); // seconds or ms
+    // Meta retries for up to 36 hours. Anything older is a replay. NaN fails both checks.
+    const recent = (at: Date) => at.getTime() > now.getTime() - 48 * HOUR && at.getTime() < now.getTime() + HOUR;
+
+    for (const change of list(entry.changes)) {
+      const v = change?.value;
+      const at = when(entry.time);
+      const commentId = str(v?.comment_id) || str(v?.id); // the docs and the live API differ
+      const personId = str(v?.from?.id);
+      if (change?.field !== "comments" || !commentId || !personId || !recent(at)) continue;
+      if (personId === accountId || v.from.self_ig_scoped_id) continue; // our own comment
+      events.push({
+        type: "comment",
+        key: `c:${commentId}`,
+        at,
+        personId,
+        username: str(v.from.username) || null,
+        commentId,
+        mediaIds: [str(v.media?.id), str(v.media?.original_media_id)].filter(Boolean), // boosted Reels carry both
+        text: str(v.text),
+      });
+    }
+
+    for (const m of list(entry.messaging)) {
+      const at = when(m?.timestamp ?? entry.time);
+      const metaId = str(m?.postback?.mid) || str(m?.message?.mid);
+      if (!metaId || !recent(at)) continue;
+      if (m.message?.is_echo) {
+        const text = str(m.message.text) || str(m.message.attachments?.[0]?.payload?.generic?.elements?.[0]?.title);
+        const personId = str(m.recipient?.id);
+        if (text && personId) events.push({ type: "echo", at, personId, metaId, text });
+        continue;
+      }
+      const personId = str(m.sender?.id);
+      if (!personId || personId === accountId) continue;
+      const runId = /^run:([\w-]{22})$/.exec(str(m.postback?.payload))?.[1];
+      if (runId) events.push({ type: "tap", key: `m:${metaId}`, at, personId, runId });
+      else if (str(m.message?.text)) events.push({ type: "text", key: `m:${metaId}`, at, personId, text: m.message.text });
+    }
+  }
+  return events;
+}
+
+/** Lower-case words separated by single spaces. Marks (\p{M}) are kept because Hindi vowels need them. */
+export const normalize = (text: string) =>
+  text.normalize("NFKC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean).join(" ");
+
+/** Whole words only: "tool" doesn't match "toolset". Both arguments must be normalized. */
+export const hasPhrase = (text: string, phrase: string) => phrase !== "" && ` ${text} `.includes(` ${phrase} `);
+
+// ---- Sending ----
+
+export const hashBody = (text: string) => createHash("sha256").update(text.trim()).digest("base64url");
+
+export const button = (text: string, title: string, runId: string) => ({
+  attachment: {
+    type: "template",
+    payload: { template_type: "button", text, buttons: [{ type: "postback", title, payload: `run:${runId}` }] },
+  },
+});
+export const linkButton = (text: string, title: string, url: string) => ({
+  attachment: {
+    type: "template",
+    payload: { template_type: "button", text, buttons: [{ type: "web_url", title, url }] },
+  },
+});
+
+/**
+ * temporary: try again later. limited: stop until retryAt. auth, blocked: stop everything.
+ * permanent: never works. unknown: no answer, so it may or may not have been sent.
+ */
+export type Failure = "temporary" | "limited" | "auth" | "blocked" | "permanent" | "unknown";
+
+export class MetaError extends Error {
+  constructor(readonly kind: Failure, readonly code: string, readonly retryMs = 0) {
+    super(`${kind} ${code}`); // Meta's own message is left out: it can contain IDs
+  }
+}
+
+const LIMITED = new Set([4, 17, 613, 80002, 80006]);
+
+export function classify(status: number, error: any, waitMinutes: number): MetaError {
+  const code = Number(error?.code);
+  const label = error?.code === undefined ? `http ${status}` : [code, error.error_subcode].filter(Boolean).join("/");
+  if (LIMITED.has(code) || status === 429) return new MetaError("limited", label, waitMinutes * 60_000 || HOUR);
+  if (code === 190) return new MetaError("auth", label);
+  if (error?.error_subcode === 2534029) return new MetaError("blocked", label);
+  if (code === 1 || code === 2) return new MetaError("temporary", label);
+  if (error?.code === undefined) return new MetaError("unknown", label); // not Meta's error format, e.g. a gateway page
+  return new MetaError(status >= 500 ? "temporary" : "permanent", label);
+}
+
+/** The highest percentage in Meta's usage headers, and the wait it asks for in minutes. */
+export function usage(headers: Headers) {
+  let percent = 0;
+  let minutes = 0;
+  const visit = (value: unknown, key = "") => {
+    if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) visit(v, k);
+    else if (key === "estimated_time_to_regain_access") minutes = Math.max(minutes, Number(value) || 0);
+    else if (/^(call_count|total_cputime|total_time)$/.test(key)) percent = Math.max(percent, Number(value) || 0);
+  };
+  for (const name of ["x-app-usage", "x-business-use-case-usage"]) {
+    try {
+      visit(JSON.parse(headers.get(name) ?? "null"));
+    } catch {} // a header we can't read just means no early warning
+  }
+  return { percent, minutes };
+}
+
+export type Meta = ReturnType<typeof metaClient>;
+
+export function metaClient(o: { url: string; token: string; secret: string; accountId: string }) {
+  const proof = createHmac("sha256", o.secret).update(o.token).digest("hex");
+
+  async function call(path: string, query: Record<string, string>, body?: object) {
+    let response: Response;
+    let json: any;
+    try {
+      response = await fetch(`${o.url}${path}?${new URLSearchParams({ ...query, appsecret_proof: proof })}`, {
+        method: body ? "POST" : "GET",
+        headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" },
+        body: body && JSON.stringify(body),
+        signal: AbortSignal.timeout(15_000),
+        redirect: "error",
+      });
+      json = await response.json().catch(() => null);
+    } catch (e) {
+      throw new MetaError("unknown", e instanceof Error ? e.name : "network");
+    }
+    const { percent, minutes } = usage(response.headers);
+    if (!response.ok) throw classify(response.status, json?.error, minutes);
+    return { json, percent };
+  }
+
+  return {
+    async send(recipient: { id: string } | { comment_id: string }, message: object) {
+      const { json, percent } = await call(`/${o.accountId}/messages`, {}, { recipient, message });
+      return { metaId: str(json?.message_id) || null, recipientId: str(json?.recipient_id) || null, percent };
+    },
+    async publicReply(commentId: string, message: string) {
+      const { json, percent } = await call(`/${encodeURIComponent(commentId)}/replies`, {}, { message });
+      return { metaId: str(json?.id) || null, recipientId: null, percent };
+    },
+    /** undefined means Meta didn't say, which is not the same as "not following". */
+    async follows(personId: string): Promise<boolean | undefined> {
+      const { json } = await call(`/${encodeURIComponent(personId)}`, { fields: "is_user_follow_business" });
+      return typeof json?.is_user_follow_business === "boolean" ? json.is_user_follow_business : undefined;
+    },
+  };
+}

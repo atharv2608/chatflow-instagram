@@ -4,8 +4,8 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { createAuth, handleAuth } from "./auth";
-import * as schema from "./schema";
+import { createAuth, handleAuth } from "../lib/auth";
+import * as schema from "../lib/schema";
 
 const APP = "https://chatflow.test";
 const OWNER = { sub: "owner-id", email: "owner@example.com", email_verified: true, name: "Owner" };

@@ -5,7 +5,7 @@ When someone comments a keyword on your Instagram Reel, ChatFlow DMs them a butt
 **Status:** two things live here.
 
 - **The test server** (`server.mjs`) handles one Reel and one keyword. The full flow ran live on 30 December 2026.
-- **The web app** (`app/`, `lib/`) is being built to replace it. So far it has owner-only sign-in and nothing else.
+- **The web app** (`app/`, `lib/`) is being built to replace it. It has owner-only sign-in and the sending engine. There are no screens for automations yet, and it isn't connected to Instagram.
 
 | Doc | Read it for |
 |---|---|
@@ -26,9 +26,22 @@ npm run dev           # http://localhost:3000
 
 | Command | What it does |
 |---|---|
-| `npm test` | Tries to break into the sign-in, against a fake Google and an in-memory database |
+| `npm test` | Tests sign-in and the sending engine against a fake Google, a fake Instagram and an in-memory database |
 | `npm run typecheck` | Checks types |
 | `npm run db:generate` | Writes a new migration after a change to `lib/schema.ts` |
+
+Set `TEST_DATABASE_URL` to an empty Postgres server to also run the two-worker and 20,000-comment tests, as CI does.
+
+### How the engine works
+
+```text
+Webhook ──► lib/ingest.ts ──► runs + messages (Postgres) ──► queue message "wake" ──► lib/worker.ts ──► Meta
+```
+
+- **All state is in Postgres.** The queue only says "there may be work". A schedule says the same every 15 minutes, in case a wake-up is lost.
+- **Each row in `messages` is one attempt.** The worker reserves a row before it calls Meta, and a retry adds a row.
+- **A new database starts paused** (`settings.paused`). Nothing is sent until that's turned off.
+- **Without the Instagram settings, it's off:** the webhook answers 404 and the worker does nothing.
 
 Every page, query and Server Action must call `requireOwner()` from `lib/server.ts` first.
 

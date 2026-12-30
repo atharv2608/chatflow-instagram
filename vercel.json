@@ -1,1 +1,12 @@
-{ "$schema": "https://openapi.vercel.sh/vercel.json", "regions": ["bom1"] }
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["bom1"],
+  "functions": {
+    "app/api/queues/worker/route.ts": {
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "wake", "retryAfterSeconds": 60, "maxDeliveries": 5 }]
+    }
+  },
+  "schedules": {
+    "wake": { "schedule": "*/15 * * * *", "topic": "wake" }
+  }
+}
