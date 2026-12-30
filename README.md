@@ -193,3 +193,7 @@ Webhook ──► lib/ingest.ts ──► runs + messages (Postgres) ──► q
 - **Without the Instagram settings, it's off:** the webhook answers 404 and the worker does nothing.
 
 Every page, query and Server Action must call `requireOwner()` from `lib/server.ts` first.
+
+## Licence
+
+[MIT](LICENSE). Use it as you like, at your own risk.
