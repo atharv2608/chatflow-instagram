@@ -18,6 +18,7 @@ export const STATE_LABELS: Record<RunState, [label: string, icon: IconName, colo
 export const FOLLOW_LABELS = {
   new_follower: ["New follower", "check", "text-good"],
   following: ["Already following", "check", "text-muted"],
+  unfollowed: ["Unfollowed", "close", "text-bad"],
   not_yet: ["Not following yet", "more", "text-muted"],
 } satisfies Record<string, [label: string, icon: IconName, color: string]>;
 
@@ -29,7 +30,8 @@ function Follow({ r }: { r: Row }) {
   return (
     <>
       <span className="flex items-center gap-1.5"><span className={color}><Icon name={icon} size={15} /></span>{label}</span>
-      {r.followedAt && <span className="block text-xs whitespace-nowrap text-muted">Confirmed {formatDateTime(r.followedAt)}</span>}
+      {r.followedAt && <span className="block text-xs whitespace-nowrap text-muted">{r.unfollowedAt ? `Noticed ${formatDateTime(r.unfollowedAt)}` : `Confirmed ${formatDateTime(r.followedAt)}`}</span>}
+      {r.followUnknown && <span className="block text-xs text-muted">Couldn’t check last time</span>}
     </>
   );
 }

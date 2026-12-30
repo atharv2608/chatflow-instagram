@@ -76,7 +76,7 @@ export function fakeInstagram(clock: { now: Date }) {
 
     if (!body) {
       const follows = state.follows.get(url.pathname.slice(1)) ?? false;
-      return follows === "error" ? error({ status: 400, code: 230 }) : Response.json({ is_user_follow_business: follows, username: state.username });
+      return follows === "error" ? error({ status: 400, code: 230 }) : Response.json({ is_user_follow_business: follows, username: state.username }, { headers: state.headers });
     }
     const commentId = body.recipient?.comment_id;
     if (commentId && replied.has(commentId)) return error({ status: 400, code: 100, subcode: 2534025 });

@@ -8,6 +8,7 @@ const FILTERS: [RunFilter | "all", string][] = [
   ["all", "Everyone"],
   ["new_follower", "New followers"],
   ["following", FOLLOW_LABELS.following[0]],
+  ["unfollowed", FOLLOW_LABELS.unfollowed[0]],
   ...(["follow", "sent", "delivered", "clicked", "waiting", "failed"] as const).map((s): [RunFilter, string] => [s, STATE_LABELS[s][0]]),
 ];
 

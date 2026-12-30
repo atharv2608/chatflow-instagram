@@ -21,6 +21,7 @@ const totals = {
   firstDm: count(runs.firstDmAt),
   tapped: count(runs.tappedAt),
   followed: count(runs.followedAt),
+  unfollowed: count(runs.unfollowedAt),
   delivered: count(runs.deliveredAt),
   clicked: count(runs.clickedAt),
   failed: count(runs.failedAt),
@@ -98,15 +99,17 @@ export type RunState = keyof typeof STATES;
 
 // Someone is only asked to follow after Instagram said they didn't, so "asked, then confirmed" means a new follower.
 const FILTERS = {
-  new_follower: and(isNotNull(runs.followedAt), isNotNull(runs.promptedAt)),
-  following: and(isNotNull(runs.followedAt), isNull(runs.promptedAt)),
+  new_follower: and(isNotNull(runs.followedAt), isNotNull(runs.promptedAt), isNull(runs.unfollowedAt)),
+  following: and(isNotNull(runs.followedAt), isNull(runs.promptedAt), isNull(runs.unfollowedAt)),
+  unfollowed: isNotNull(runs.unfollowedAt),
   ...STATES,
 } satisfies Record<string, SQL | undefined>;
 export type RunFilter = keyof typeof FILTERS;
 export const isRunFilter = (value: unknown): value is RunFilter => typeof value === "string" && Object.hasOwn(FILTERS, value);
 
 /** Matches FILTERS. Null means Instagram hasn't confirmed anything, because they haven't tapped or no follow is required. */
-export function followOf(r: Pick<typeof runs.$inferSelect, "followedAt" | "promptedAt">): "new_follower" | "following" | "not_yet" | null {
+export function followOf(r: Pick<typeof runs.$inferSelect, "followedAt" | "promptedAt" | "unfollowedAt">): "new_follower" | "following" | "unfollowed" | "not_yet" | null {
+  if (r.unfollowedAt) return "unfollowed";
   if (r.followedAt) return r.promptedAt ? "new_follower" : "following";
   return r.promptedAt ? "not_yet" : null;
 }

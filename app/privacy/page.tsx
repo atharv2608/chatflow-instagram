@@ -31,13 +31,13 @@ export default async function PrivacyPage() {
           <li>Your Instagram username, and the ID Instagram gives the account for you.</li>
           <li>The ID of your comment or message, but not what you wrote.</li>
           <li>When you started, tapped a button, received the content and opened its link.</li>
-          <li>Whether you followed {name ? `@${name}` : "the account"} when ChatFlow checked, because some content is for followers.</li>
+          <li>Whether you followed {name ? `@${name}` : "the account"} when ChatFlow checked, and whether you still did when it checked again in the 30 days after, because some content is for followers.</li>
         </ul>
         <p>Your comments and messages are read once to look for the keyword, and are not saved by ChatFlow. They stay on Instagram as usual.</p>
       </Part>
 
       <Part title="What it is used for">
-        <p>Only to send you what you asked for, to avoid messaging you twice, and to count how many people each post helped. It is never sold, used for advertising or used to train AI.</p>
+        <p>Only to send you what you asked for, to avoid messaging you twice, and to count how many people each post helped and how many stay followers. It is never sold, used for advertising or used to train AI.</p>
       </Part>
 
       <Part title="Who else handles it">

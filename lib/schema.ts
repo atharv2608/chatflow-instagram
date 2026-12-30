@@ -174,12 +174,16 @@ export const runs = pgTable(
     failReason: text("fail_reason"),
     notFollowing: integer("not_following").notNull().default(0),
     promptedAt: time("prompted_at"),
+    followCheckAt: time("follow_check_at"), // when to ask again whether they still follow. Null when done
+    unfollowedAt: time("unfollowed_at"), // when we noticed, not when it happened. Null again if they come back
+    followUnknown: boolean("follow_unknown").notNull().default(false), // the last check got no answer about them
   },
   (t) => [
     uniqueIndex("runs_one_open").on(t.automationId, t.personId).where(sql`${t.failedAt} is null`),
     index().on(t.personId),
     index().on(t.recipientId),
     index().on(t.versionId),
+    index("runs_follow_check").on(t.accountId, t.followCheckAt).where(sql`${t.followCheckAt} is not null`),
   ],
 ).enableRLS();
 

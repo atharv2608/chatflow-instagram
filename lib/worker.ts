@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, min, ne, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { nextCheck } from "./follows";
 import type { Db } from "./ingest";
 import { button, hashBody, linkButton, type Meta, MetaError, safeError } from "./meta";
 import { goneId } from "./privacy";
@@ -390,7 +391,7 @@ async function handle(d: Deps, row: Message): Promise<boolean> {
       if (!(e instanceof MetaError)) throw e;
       return onFailure(db, row, e, clock());
     }
-    if (following) await db.update(runs).set({ followedAt: run.followedAt ?? now }).where(eq(runs.id, run.id));
+    if (following && !run.followedAt) await db.update(runs).set({ followedAt: now, followCheckAt: nextCheck(now, now) }).where(eq(runs.id, run.id));
   } else if (!run.username) {
     await meta.person(person.id).then((p) => nameRun(p.username)).catch(() => {}); // only the name is missing, so carry on
   }

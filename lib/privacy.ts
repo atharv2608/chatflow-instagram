@@ -22,7 +22,7 @@ async function forget(tx: Db, which: SQL | undefined, limit: number) {
   await tx.update(messages).set({ status: "unknown" }).where(and(inArray(messages.runId, ids), eq(messages.status, "sending")));
   // The trigger contains Instagram's ID for the comment or DM.
   await tx.update(messages).set({ trigger: sql`'gone:' || ${messages.id}`, metaId: null, bodyHash: null }).where(inArray(messages.runId, ids));
-  await tx.update(runs).set({ personId: isGone, recipientId: null, username: null, commentId: null }).where(inArray(runs.id, ids));
+  await tx.update(runs).set({ personId: isGone, recipientId: null, username: null, commentId: null, followCheckAt: null }).where(inArray(runs.id, ids));
   return ids.length;
 }
 

@@ -202,11 +202,12 @@ export function metaClient(o: { url: string; token: string; secret: string; acco
         }));
     },
     /** An undefined "follows" means Meta didn't say, which is not the same as "not following". */
-    async person(personId: string): Promise<{ follows?: boolean; username?: string }> {
-      const { json } = await call(`/${encodeURIComponent(personId)}`, { fields: "username,is_user_follow_business" });
+    async person(personId: string): Promise<{ follows?: boolean; username?: string; percent: number }> {
+      const { json, percent } = await call(`/${encodeURIComponent(personId)}`, { fields: "username,is_user_follow_business" });
       return {
         follows: typeof json?.is_user_follow_business === "boolean" ? json.is_user_follow_business : undefined,
         username: str(json?.username) || undefined,
+        percent,
       };
     },
   };
