@@ -41,6 +41,15 @@ test("a live automation can't be saved unfinished", async () => {
   expect((await getAutomation(t.db, id))!.draft.contentText).toBe(VERSION.contentText);
 });
 
+test("an old sign-in can only change what isn't live", async () => {
+  const old = { mayBeLive: false };
+  const id = idOf(await saveAutomation(t.db, null, draft(), false, old));
+  expect(await saveAutomation(t.db, id, draft(), true, old)).toHaveProperty("errors.form");
+  await setStatus(t.db, id, "live");
+  expect(await saveAutomation(t.db, id, draft({ contentText: "Changed" }), false, old)).toHaveProperty("errors.form");
+  expect((await getAutomation(t.db, id))!.draft.contentText).toBe(VERSION.contentText);
+});
+
 test("two live automations can't compete", async () => {
   await create({ name: "First", keywords: ["AI tools", "list"], dmKeyword: true });
   expect(await create({ keywords: ["LIST!"] })).toMatchObject({ errors: { keywords: expect.stringContaining("First") } });

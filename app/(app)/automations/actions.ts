@@ -2,21 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import * as z from "zod";
-import { duplicateAutomation, type Draft, getAutomation, saveAutomation, type Saved, setStatus } from "@/lib/automations";
+import { duplicateAutomation, type Draft, saveAutomation, type Saved, setStatus, SIGN_IN_AGAIN } from "@/lib/automations";
 import { listMedia, syncMedia } from "@/lib/media";
 import { safeError } from "@/lib/meta";
-import { db, meta, requireOwner, SIGN_IN_AGAIN, signedInRecently } from "@/lib/server";
+import { db, meta, requireOwner, signedInRecently } from "@/lib/server";
 
 // Server Actions are public endpoints: each one checks the session and its input itself.
 const uuid = z.uuid();
 
 export async function save(id: string | null, draft: Draft, goLive: boolean): Promise<Saved> {
   const session = await requireOwner();
-  const target = uuid.nullable().parse(id);
   // Changing what a live automation says is as sensitive as going live.
-  if (!signedInRecently(session) && (goLive || (target && (await getAutomation(db, target))?.status === "live")))
-    return { errors: { form: SIGN_IN_AGAIN } };
-  const result = await saveAutomation(db, target, draft, goLive === true);
+  const result = await saveAutomation(db, uuid.nullable().parse(id), draft, goLive === true, { mayBeLive: signedInRecently(session) });
   revalidatePath("/", "layout");
   return result;
 }

@@ -144,7 +144,8 @@ describe("typed messages", () => {
     await t.dm("ana", "Tools!");
     await t.dm("bob", "send me tools");
     await t.drain();
-    expect(t.ig.sent.map((m) => [m.to, m.text])).toEqual([["ana", VERSION.contentText], ["bob", VERSION.contentText]]);
+    // Sorted, because answers go out at the same time.
+    expect(t.ig.sent.map((m) => [m.to, m.text]).sort()).toEqual([["ana", VERSION.contentText], ["bob", VERSION.contentText]]);
     expect((await t.messages()).find((m) => m.step === "first_dm")).toMatchObject({ status: "skipped", startedAt: null });
   });
 

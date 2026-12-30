@@ -3,9 +3,10 @@
 import { and, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import * as z from "zod";
+import { SIGN_IN_AGAIN } from "@/lib/automations";
 import { resumeLane } from "@/lib/insights";
 import { session as sessions, settings } from "@/lib/schema";
-import { db, instagram, requireOwner, SIGN_IN_AGAIN, signedInRecently, wakeSoon } from "@/lib/server";
+import { db, instagram, requireOwner, signedInRecently, wakeSoon } from "@/lib/server";
 
 export async function setPaused(paused: boolean): Promise<string | null> {
   const session = await requireOwner();

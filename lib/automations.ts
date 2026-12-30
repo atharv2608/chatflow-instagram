@@ -4,6 +4,8 @@ import type { Db } from "./ingest";
 import { automations, automationVersions, media, runs, settings } from "./schema";
 import { bytes, LIMITS as L, normalize } from "./text";
 
+export const SIGN_IN_AGAIN = "For security, this needs a sign-in from the last 24 hours. Sign out, sign in again, then retry.";
+
 const text = (max: number) => z.string().trim().max(max, `Use ${max} characters or fewer`);
 const words = z
   .array(text(L.keyword))
@@ -97,8 +99,8 @@ const contentOf = (a: z.output<typeof draftSchema>) => ({
 /** Waits for any other change to automations to finish, so two can't both go live with the same keyword. */
 const lock = (tx: Db) => tx.select({ id: settings.id }).from(settings).for("update");
 
-/** Creates or changes an automation. A live one has to stay complete. */
-export async function saveAutomation(db: Db, id: string | null, input: unknown, goLive: boolean, now = new Date()): Promise<Saved> {
+/** Creates or changes an automation. A live one has to stay complete. Without mayBeLive, nothing live can be made or changed. */
+export async function saveAutomation(db: Db, id: string | null, input: unknown, goLive: boolean, { mayBeLive = true, now = new Date() } = {}): Promise<Saved> {
   return db.transaction(async (tx) => {
     await lock(tx);
     const [current] = id
@@ -107,6 +109,7 @@ export async function saveAutomation(db: Db, id: string | null, input: unknown, 
     if (id && !current) return { errors: { form: "This automation no longer exists" } };
     const status = goLive ? "live" : (current?.automations.status ?? "draft");
     const live = status === "live";
+    if (live && !mayBeLive) return { errors: { form: SIGN_IN_AGAIN } };
 
     const parsed = parse(input, live);
     if ("errors" in parsed) return parsed;
@@ -158,7 +161,7 @@ export async function getAutomation(db: Db, id: string) {
 export async function setStatus(db: Db, id: string, status: "live" | "paused" | "archived", now = new Date()): Promise<Saved> {
   if (status === "live") {
     const found = await getAutomation(db, id);
-    return found ? saveAutomation(db, id, found.draft, true, now) : { errors: { form: "This automation no longer exists" } };
+    return found ? saveAutomation(db, id, found.draft, true, { now }) : { errors: { form: "This automation no longer exists" } };
   }
   await db.update(automations).set({ status, updatedAt: now }).where(eq(automations.id, id));
   return { id };

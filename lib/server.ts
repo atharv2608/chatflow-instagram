@@ -32,7 +32,6 @@ export const requireOwner = cache(async () => {
 
 /** Going live and resuming need a sign-in from the last day, so a stolen older session can't start sending. */
 export const signedInRecently = (session: { session: { createdAt: Date } }) => Date.now() - session.session.createdAt.getTime() < 86_400_000;
-export const SIGN_IN_AGAIN = "For security, this needs a sign-in from the last 24 hours. Sign out, sign in again, then retry.";
 
 // Enough to read the Reels, but not to receive or send.
 const reader = z
