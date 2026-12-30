@@ -107,4 +107,3 @@ If no events arrive, check that ngrok is running, that the fields are subscribed
 | `server.mjs` | The server |
 | `test.mjs` | Self-check |
 | `resource.txt` | The message people receive |
-| `docs/PRD-v2.0-original.md` | The PRD before testing |

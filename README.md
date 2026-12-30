@@ -8,9 +8,6 @@ Each copy serves **one owner**, with one or more Instagram accounts of their own
 |---|---|
 | [docs/meta-setup.md](docs/meta-setup.md) | Setting up the Meta app and token, with every click |
 | [docs/if-a-secret-leaks.md](docs/if-a-secret-leaks.md) | What to do, in order, if a token or password gets out |
-| [docs/meta-api-findings.md](docs/meta-api-findings.md) | What the API really does, request formats and limits |
-| [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Design, limits and security of the web app |
-| [PRD.md](PRD.md) | Product scope and roadmap |
 
 ## Set up your own copy
 

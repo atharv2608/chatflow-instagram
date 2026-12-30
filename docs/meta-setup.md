@@ -111,4 +111,4 @@ TEST_KEYWORD=CFTEST
 
 ## Not needed so far
 
-Our test worked without **App Review**, **Business Verification** or **Become a Tech Provider**. Meta's docs suggest they may be required, so see the [remaining risks](../PRD.md#173-remaining-risks).
+Our test worked without **App Review**, **Business Verification** or **Become a Tech Provider**. Meta's docs suggest they may be required, so check again if something stops working.

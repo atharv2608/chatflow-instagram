@@ -1,4 +1,4 @@
-// Feasibility spike (PRD §17): comment -> private reply -> user taps the button or replies -> follower check -> resource.txt.
+// Feasibility spike: comment -> private reply -> user taps the button or replies -> follower check -> resource.txt.
 // Run:  node --env-file=.env server.mjs
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";

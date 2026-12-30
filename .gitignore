@@ -4,6 +4,7 @@
 *.db*
 *.pem
 backups
+private
 
 node_modules
 .next
