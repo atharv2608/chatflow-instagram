@@ -22,7 +22,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS deliveries (id INTEGER PRIMARY KEY, at TEXT 
          CREATE TABLE IF NOT EXISTS waiting (igsid TEXT PRIMARY KEY)`);
 const firstTime = (key) => db.prepare("INSERT OR IGNORE INTO seen VALUES (?)").run(key).changes === 1;
 
-const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+// Comments and DMs are written by strangers, so line breaks and terminal control codes are removed.
+const clean = (v) => (typeof v === "string" ? v.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ") : v);
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a.map(clean));
 
 async function graph(path, body) {
   const res = await fetch(GRAPH + path, {
