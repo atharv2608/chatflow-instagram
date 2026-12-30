@@ -2,10 +2,9 @@
 
 When someone comments a keyword on your Instagram Reel, ChatFlow DMs them a button, checks that they follow you, and sends them your content. It uses only Meta's official API.
 
-**Status:** two things live here.
+**Status:** live since 30 December 2026 at https://your-app.vercel.app. Only the owner can sign in.
 
-- **The test server** (`server.mjs`) handles one Reel and one keyword. The full flow ran live on 30 December 2026.
-- **The web app** (`app/`, `lib/`) is being built to replace it. It has owner-only sign-in, the sending engine, and screens to build automations and see results. It isn't connected to Instagram yet, so it sends nothing.
+The old test server (`server.mjs`) isn't used any more. It stays until the first week is over, in case we need to go back.
 
 | Doc | Read it for |
 |---|---|
@@ -13,6 +12,7 @@ When someone comments a keyword on your Instagram Reel, ChatFlow DMs them a butt
 | [docs/meta-api-findings.md](docs/meta-api-findings.md) | What the API really does, request formats and limits |
 | [PRD.md](PRD.md) | Product scope and roadmap |
 | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | The approved plan for the hosted web app |
+| [docs/if-a-secret-leaks.md](docs/if-a-secret-leaks.md) | What to do, in order, if a token or password gets out |
 
 ## Web app
 

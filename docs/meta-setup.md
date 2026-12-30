@@ -1,5 +1,7 @@
 # Meta setup
 
+> **30 December 2026:** the live app runs on Vercel, and its callback URL is `https://your-app.vercel.app/api/webhooks/instagram`. The ngrok steps are only for testing on your own computer. While the callback points at ngrok, the live site receives nothing.
+
 How to connect an Instagram account to ChatFlow from scratch. The steps match Meta's dashboard as of 30 December 2026, and labels may change.
 
 ## Before you start
