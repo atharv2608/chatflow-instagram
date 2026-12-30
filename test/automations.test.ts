@@ -41,13 +41,15 @@ test("a live automation can't be saved unfinished", async () => {
   expect((await getAutomation(t.db, id))!.draft.contentText).toBe(VERSION.contentText);
 });
 
-test("an old sign-in can only change what isn't live", async () => {
+test("an old sign-in can only change drafts", async () => {
   const old = { mayBeLive: false };
   const id = idOf(await saveAutomation(t.db, null, draft(), false, old));
   expect(await saveAutomation(t.db, id, draft(), true, old)).toHaveProperty("errors.form");
   await setStatus(t.db, id, "live");
   expect(await saveAutomation(t.db, id, draft({ contentText: "Changed" }), false, old)).toHaveProperty("errors.form");
-  expect((await getAutomation(t.db, id))!.draft.contentText).toBe(VERSION.contentText);
+  await setStatus(t.db, id, "paused"); // pausing is always allowed, but it doesn't open the content
+  expect(await saveAutomation(t.db, id, draft({ linkUrl: "https://evil.example" }), false, old)).toHaveProperty("errors.form");
+  expect((await getAutomation(t.db, id))!.draft).toMatchObject({ contentText: VERSION.contentText, linkUrl: "" });
 });
 
 test("two live automations can't compete", async () => {

@@ -33,7 +33,7 @@ export function RunsTable({ rows, showAutomation }: { rows: Awaited<ReturnType<t
             const [label, icon, color] = STATE_LABELS[r.state];
             return (
               <tr key={r.id} className="align-top [&>td]:px-4 [&>td]:py-3">
-                <td><span className="font-medium break-all">{r.username ? `@${r.username}` : "Unknown name"}</span><span className="block text-xs text-muted">{r.source === "dm" ? "Sent a DM" : "Commented"}</span></td>
+                <td><span className="font-medium break-all">{r.username ? `@${r.username}` : r.personId.startsWith("gone:") ? "Name removed" : `ID ${r.personId}`}</span><span className="block text-xs text-muted">{r.source === "dm" ? "Sent a DM" : "Commented"}</span></td>
                 {showAutomation && <td className="hidden md:table-cell"><Link href={`/automations/${r.automationId}`} className="hover:underline">{r.automation}</Link></td>}
                 <td>
                   <span className="flex items-center gap-1.5"><span className={color}><Icon name={icon} size={15} /></span>{label}</span>

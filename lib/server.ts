@@ -9,11 +9,12 @@ import { cache } from "react";
 import * as z from "zod";
 import { authEnv, createAuth } from "./auth";
 import { metaClient, safeError } from "./meta";
+import { cleanUp } from "./privacy";
 import * as schema from "./schema";
-import type { Deps } from "./worker";
+import { type Deps, work } from "./worker";
 
 const env = authEnv
-  .extend({ DATABASE_URL: z.url(), DATABASE_CA_CERT: z.string().includes("BEGIN CERTIFICATE") })
+  .extend({ APP_URL: z.url().optional(), DATABASE_URL: z.url(), DATABASE_CA_CERT: z.string().includes("BEGIN CERTIFICATE") })
   .parse(process.env);
 
 // Supabase's transaction pooler doesn't support prepared statements. It also hangs if a second query is sent before
@@ -61,13 +62,28 @@ export const instagram = instagramEnv.success ? instagramEnv.data : null;
 
 export const workerDeps: Deps | null = instagram && meta && {
   db,
-  appUrl: env.BETTER_AUTH_URL,
+  appUrl: env.APP_URL ?? env.BETTER_AUTH_URL, // the address in link buttons
   tokenVersion: instagram.IG_TOKEN_VERSION,
   meta,
 };
 
+/** Sends what's due, then arranges to be called again for the rest. */
+export async function runWorker() {
+  await cleanUp(db, new Date()).catch((e) => console.error("clean-up:", safeError(e)));
+  if (!workerDeps) return console.log("worker: Instagram isn't connected");
+  const next = await work(workerDeps).catch((e) => {
+    throw new Error(safeError(e)); // the queue logs this and tries again
+  });
+  if (next !== null && next < 3_600_000) await wake(next); // the 15-minute schedule covers anything later
+}
+
 /** Asks Vercel Queues to run the worker. The message is only a nudge: all the work is in Postgres. */
 export async function wake(delayMs = 0) {
+  if (process.env.NODE_ENV === "development") {
+    // No queue on localhost. instrumentation.ts replaces the schedule.
+    setTimeout(() => runWorker().catch((e) => console.error("worker:", safeError(e))), delayMs);
+    return;
+  }
   if (delayMs === 0) return void (await send("wake", {}));
   // One nudge a minute is enough. It arrives at the end of its minute, so a later request with the same key is never lost.
   const minute = Math.ceil((Date.now() + delayMs) / 60_000);

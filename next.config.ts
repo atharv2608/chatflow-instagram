@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 // The Content Security Policy is set in proxy.ts, because it needs a new nonce per request.
 const config: NextConfig = {
   poweredByHeader: false,
+  // The test server's old address, so Meta's callback URL can stay as it is until launch.
+  rewrites: async () =>
+    process.env.NODE_ENV === "development" ? [{ source: "/webhooks/instagram", destination: "/api/webhooks/instagram" }] : [],
   headers: async () => [
     {
       source: "/:path*",

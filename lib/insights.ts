@@ -121,7 +121,7 @@ export async function listRuns(db: Db, now: Date, { state, automationId, page = 
       ...run,
       automation,
       state: stateOf(run),
-      canRetry: Boolean(run.failedAt && !run.deliveredAt && retryUntil && new Date(retryUntil) > now),
+      canRetry: Boolean(run.failedAt && !run.deliveredAt && !run.personId.startsWith("gone:") && retryUntil && new Date(retryUntil) > now),
     })),
   };
 }
@@ -139,7 +139,7 @@ const lastTry = (db: Db) =>
 export async function retryRun(db: Db, id: string, now: Date): Promise<string | null> {
   return db.transaction(async (tx) => {
     const [run] = await tx.select().from(runs).where(eq(runs.id, id)).for("update");
-    if (!run?.failedAt || run.deliveredAt) return "This one is no longer failed.";
+    if (!run?.failedAt || run.deliveredAt || run.personId.startsWith("gone:")) return "This one is no longer failed.";
     const [last] = await tx.select().from(messages).where(and(eq(messages.runId, id), inArray(messages.step, ["first_dm", "answer"]))).orderBy(desc(messages.id)).limit(1);
     const allowed = last?.step === "first_dm" ? 7 * DAY - HOUR : DAY - 5 * 60_000;
     if (!last || now.getTime() - last.eventAt.getTime() > allowed) return "It’s too late. Instagram no longer allows a DM for this.";

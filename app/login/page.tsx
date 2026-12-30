@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AuthButton } from "../auth-button";
 
 export const metadata = { title: "Sign In" };
@@ -16,6 +17,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         </p>
       )}
       <AuthButton action="signIn" />
+      <Link href="/privacy" className="text-sm text-muted underline underline-offset-2">Privacy Policy</Link>
     </main>
   );
 }

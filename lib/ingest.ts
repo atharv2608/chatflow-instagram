@@ -4,6 +4,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { hashBody, type MetaEvent } from "./meta";
 import * as schema from "./schema";
 import { automations, automationVersions, messages, runs, settings } from "./schema";
+import { goneId } from "./privacy";
 import { hasPhrase, normalize } from "./text";
 import { confirm } from "./worker";
 
@@ -114,8 +115,16 @@ export async function ingest(db: Db, batch: MetaEvent[], now: Date): Promise<boo
 
     for (const e of incoming) {
       if (e.type === "tap") {
-        const [run] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.id, e.runId), ownedBy(e.personId)));
-        if (run) await answer(run.id, e);
+        const [run] = await tx.select().from(runs).where(and(eq(runs.id, e.runId), or(ownedBy(e.personId), eq(runs.personId, goneId(e.runId)))));
+        if (!run) continue;
+        if (run.personId !== goneId(run.id)) {
+          await answer(run.id, e);
+          continue;
+        }
+        // An old button, from before this person's data was removed. The random ID in it shows that it was sent to them.
+        const [newer] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.automationId, run.automationId), ownedBy(e.personId), isNull(runs.failedAt))).limit(1);
+        if (!newer) await tx.update(runs).set({ personId: e.personId }).where(eq(runs.id, run.id));
+        await answer(newer?.id ?? run.id, e);
       }
       if (e.type === "text") {
         const words = normalize(e.text);

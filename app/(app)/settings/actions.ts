@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import * as z from "zod";
 import { SIGN_IN_AGAIN } from "@/lib/automations";
 import { resumeLane } from "@/lib/insights";
+import { deletePerson } from "@/lib/privacy";
 import { session as sessions, settings } from "@/lib/schema";
 import { db, instagram, requireOwner, signedInRecently, wakeSoon } from "@/lib/server";
 
@@ -23,7 +24,7 @@ export async function setPaused(paused: boolean): Promise<string | null> {
 }
 
 export async function setForceAsk(forceAsk: boolean): Promise<string | null> {
-  await requireOwner();
+  if (!signedInRecently(await requireOwner())) return SIGN_IN_AGAIN; // it changes every live automation
   await db.update(settings).set({ forceAsk: z.boolean().parse(forceAsk) });
   revalidatePath("/", "layout");
   return null;
@@ -36,6 +37,15 @@ export async function resume(lane: "answers" | "first" | "public"): Promise<stri
   wakeSoon();
   revalidatePath("/", "layout");
   return null;
+}
+
+/** Returns what happened, in words. */
+export async function removePerson(who: string): Promise<string> {
+  if (!signedInRecently(await requireOwner())) return SIGN_IN_AGAIN;
+  const removed = await deletePerson(db, z.string().max(60).parse(who));
+  revalidatePath("/", "layout");
+  if (removed === "busy") return "A message to this person is being sent right now. Try again in two minutes.";
+  return removed ? "Done. Nothing identifies this person any more. The totals stay the same." : "Nobody with that username or ID was found.";
 }
 
 export async function signOutOthers(): Promise<string | null> {

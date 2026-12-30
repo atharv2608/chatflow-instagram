@@ -21,6 +21,8 @@ export function Attention({ health: h, connected }: { health: Health; connected:
     });
   if (connected && h.live > 0 && h.quiet)
     items.push({ key: "quiet", title: "Nothing has arrived from Instagram for two days", text: "If people have been commenting, the connection may be broken." });
+  if (h.waiting.first > 100)
+    items.push({ key: "queue", title: `${formatNumber(h.waiting.first)} people are waiting for their first DM`, text: "Instagram allows about 700 an hour. To let people skip the line, turn on “Also when someone sends a keyword as a DM” and pin a comment that tells them to DM you the keyword." });
   if (h.failedToday > 0)
     items.push({ key: "failed", title: `${formatNumber(h.failedToday)} failed in the last 24 hours`, text: <Link href="/activity?state=failed" className="underline underline-offset-2">See why</Link> });
 

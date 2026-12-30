@@ -52,6 +52,7 @@ export function fakeInstagram(clock: { now: Date }) {
     calls: [] as { path: string; at: number }[],
     follows: new Map<string, boolean | "error">(),
     headers: {} as Record<string, string>,
+    username: undefined as string | undefined,
     fault: (_path: string, _text: string): Fault | undefined => undefined,
   };
   const replied = new Set<string>();
@@ -73,7 +74,7 @@ export function fakeInstagram(clock: { now: Date }) {
 
     if (!body) {
       const follows = state.follows.get(url.pathname.slice(1)) ?? false;
-      return follows === "error" ? error({ status: 400, code: 230 }) : Response.json({ is_user_follow_business: follows });
+      return follows === "error" ? error({ status: 400, code: 230 }) : Response.json({ is_user_follow_business: follows, username: state.username });
     }
     const commentId = body.recipient?.comment_id;
     if (commentId && replied.has(commentId)) return error({ status: 400, code: 100, subcode: 2534025 });

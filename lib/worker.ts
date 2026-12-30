@@ -1,7 +1,8 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, min, notExists, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, min, ne, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./ingest";
 import { button, hashBody, linkButton, type Meta, MetaError, safeError } from "./meta";
+import { goneId } from "./privacy";
 import { automationVersions, lanes, messages, runs, settings } from "./schema";
 
 const SECOND = 1000;
@@ -18,6 +19,7 @@ const ANSWER_GAP_MS = 10 * SECOND;
 const RESENDS_A_DAY = 3;
 const PROMPTS_IN_A_ROW = 3;
 const FAILURES_TO_STOP = 10;
+const ASKED_ENOUGH = "asked three times";
 
 export type Lane = "answers" | "first" | "public";
 const LANES: Record<Lane, { steps: Message["step"][]; batch: number; gapMs: number }> = {
@@ -94,7 +96,11 @@ async function claim(db: Db, lane: Lane, now: Date): Promise<{ rows: Message[]; 
         and(
           eq(other.runId, messages.runId),
           eq(other.step, "answer"),
-          or(inArray(other.status, ["claimed", "sending"]), and(eq(other.status, "sent"), gt(other.finishedAt, later(now, -ANSWER_GAP_MS)))),
+          or(inArray(other.status, ["claimed", "sending"]), and(
+            // Staying quiet counts too, because it took a call to check whether they follow.
+            or(eq(other.status, "sent"), and(eq(other.status, "skipped"), eq(other.reason, ASKED_ENOUGH))),
+            gt(other.finishedAt, later(now, -ANSWER_GAP_MS)),
+          )),
         ),
       );
     const picked = await tx
@@ -349,12 +355,19 @@ async function handle(d: Deps, row: Message): Promise<boolean> {
     if (newer) return skip(db, row, "answered since", now);
   }
 
+  // The second condition is for someone deleted while we were asking.
+  const nameRun = async (username?: string) => {
+    if (username && !run.username) await db.update(runs).set({ username }).where(and(eq(runs.id, run.id), ne(runs.personId, goneId(run.id))));
+  };
+
   /** Asks twice before giving up. Throws only if Meta told us to stop. */
   const follows = async () => {
     for (let i = 0; i < 2; i++) {
       try {
-        const answer = await meta.follows(person.id);
-        if (answer !== undefined) return answer;
+        const answer = await meta.person(person.id);
+        // A DM doesn't come with a name, and without one a request to delete someone's data can't be matched to them.
+        await nameRun(answer.username);
+        if (answer.follows !== undefined) return answer.follows;
       } catch (e) {
         if (!(e instanceof MetaError)) throw e;
         if (e.kind === "limited" || e.kind === "auth" || e.kind === "blocked") throw e;
@@ -373,6 +386,8 @@ async function handle(d: Deps, row: Message): Promise<boolean> {
       return onFailure(db, row, e, clock());
     }
     if (following) await db.update(runs).set({ followedAt: run.followedAt ?? now }).where(eq(runs.id, run.id));
+  } else if (!run.username) {
+    await meta.person(person.id).then((p) => nameRun(p.username)).catch(() => {}); // only the name is missing, so carry on
   }
 
   if (row.step === "follow_ask") {
@@ -383,7 +398,7 @@ async function handle(d: Deps, row: Message): Promise<boolean> {
   if (following === false) {
     // After three "not following" answers in a row, stay quiet for an hour. Someone who has followed still gets through.
     const asked = run.promptedAt && now.getTime() - run.promptedAt.getTime() < HOUR ? run.notFollowing : 0;
-    if (asked >= PROMPTS_IN_A_ROW) return skip(db, row, "asked three times", now);
+    if (asked >= PROMPTS_IN_A_ROW) return skip(db, row, ASKED_ENOUGH, now);
     await db.update(runs).set({ notFollowing: asked + 1 }).where(eq(runs.id, run.id));
     return deliver("prompt", version.followText, () => meta.send(person, button(version.followText, version.followLabel, run.id)));
   }

@@ -103,6 +103,13 @@ export function safeError(e: unknown): string {
   return [name ?? "Error", cause?.code ?? code].filter(Boolean).join(" ");
 }
 
+/** Replaces database errors in what's about to be logged, wherever they come from: our code, Next.js or Better Auth. */
+export function safeLog(args: unknown[]): unknown[] {
+  const fromDatabase = (e: unknown): boolean =>
+    typeof e === "string" ? e.includes("Failed query:") : e instanceof Error && (e.message.includes("Failed query:") || "query" in e || "parameters" in e || fromDatabase(e.cause));
+  return args.map((a) => (fromDatabase(a) ? `database error: ${safeError(a)}` : a));
+}
+
 const LIMITED = new Set([4, 17, 613, 80002, 80006]);
 
 export function classify(status: number, error: any, waitMinutes: number): MetaError {
@@ -189,10 +196,13 @@ export function metaClient(o: { url: string; token: string; secret: string; acco
           comments: Number(m.comments_count) || 0,
         }));
     },
-    /** undefined means Meta didn't say, which is not the same as "not following". */
-    async follows(personId: string): Promise<boolean | undefined> {
-      const { json } = await call(`/${encodeURIComponent(personId)}`, { fields: "is_user_follow_business" });
-      return typeof json?.is_user_follow_business === "boolean" ? json.is_user_follow_business : undefined;
+    /** An undefined "follows" means Meta didn't say, which is not the same as "not following". */
+    async person(personId: string): Promise<{ follows?: boolean; username?: string }> {
+      const { json } = await call(`/${encodeURIComponent(personId)}`, { fields: "username,is_user_follow_business" });
+      return {
+        follows: typeof json?.is_user_follow_business === "boolean" ? json.is_user_follow_business : undefined,
+        username: str(json?.username) || undefined,
+      };
     },
   };
 }

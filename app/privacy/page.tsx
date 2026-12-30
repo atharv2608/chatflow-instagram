@@ -1,0 +1,59 @@
+import { KEEP_DAYS } from "@/lib/privacy";
+
+export const metadata = { title: "Privacy Policy", description: "What ChatFlow keeps when you comment on or message @your_username on Instagram." };
+
+const Part = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <section className="mt-8 space-y-3"><h2 className="text-lg font-semibold">{title}</h2>{children}</section>
+);
+const list = "list-disc space-y-1.5 pl-5";
+
+export default function PrivacyPage() {
+  return (
+    <main className="mx-auto max-w-2xl px-6 py-12 leading-relaxed">
+      <h1 className="text-3xl font-semibold">Privacy Policy</h1>
+      <p className="mt-2 text-sm text-muted">Last updated 30 December 2026</p>
+      <p className="mt-6">
+        ChatFlow is a private tool run by the owner of the Instagram account{" "}
+        <a href="https://www.instagram.com/your_username/" className="underline underline-offset-2">@your_username</a>. When you comment a keyword on one of that
+        account’s posts, or send it as a message, ChatFlow replies with what the post promised. This page explains what it keeps about you.
+      </p>
+
+      <Part title="What is kept">
+        <ul className={list}>
+          <li>Your Instagram username, and the ID Instagram gives this account for you.</li>
+          <li>The ID of your comment or message, but not what you wrote.</li>
+          <li>When you started, tapped a button, received the content and opened its link.</li>
+          <li>Whether you followed @your_username when ChatFlow checked, because some content is for followers.</li>
+        </ul>
+        <p>Your comments and messages are read once to look for the keyword, and are not saved by ChatFlow. They stay on Instagram as usual.</p>
+      </Part>
+
+      <Part title="What it is used for">
+        <p>Only to send you what you asked for, to avoid messaging you twice, and to count how many people each post helped. It is never sold, used for advertising or used to train AI.</p>
+      </Part>
+
+      <Part title="Who else handles it">
+        <ul className={list}>
+          <li>Meta, which runs Instagram and delivers the messages.</li>
+          <li>Vercel, which runs the app. Like most hosts, it keeps short-lived technical logs, which can include your IP address if you open a link.</li>
+          <li>Supabase, which stores the database in Mumbai, India.</li>
+        </ul>
+      </Part>
+
+      <Part title="How long it is kept">
+        <p>{KEEP_DAYS} days after your last activity, your username and all Instagram IDs are removed automatically. What stays is the times above and a random code, with nothing that says they were yours. The code keeps old buttons working: if you tap one later, you count as active again.</p>
+      </Part>
+
+      <Part title="Ask for your data, or have it deleted">
+        <p>
+          Send a message to <a href="https://ig.me/m/your_username" className="underline underline-offset-2">@your_username on Instagram</a> that says “Delete my data” or
+          “Show my data”. It is done within 30 days, usually much sooner, and removes the same things straight away. Your messages on Instagram itself are not affected; you can delete those in the Instagram app.
+        </p>
+      </Part>
+
+      <Part title="Changes">
+        <p>If this policy changes, the new version appears on this page with a new date.</p>
+      </Part>
+    </main>
+  );
+}

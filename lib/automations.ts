@@ -99,7 +99,7 @@ const contentOf = (a: z.output<typeof draftSchema>) => ({
 /** Waits for any other change to automations to finish, so two can't both go live with the same keyword. */
 const lock = (tx: Db) => tx.select({ id: settings.id }).from(settings).for("update");
 
-/** Creates or changes an automation. A live one has to stay complete. Without mayBeLive, nothing live can be made or changed. */
+/** Creates or changes an automation. A live one has to stay complete. Without mayBeLive, only drafts can be saved. */
 export async function saveAutomation(db: Db, id: string | null, input: unknown, goLive: boolean, { mayBeLive = true, now = new Date() } = {}): Promise<Saved> {
   return db.transaction(async (tx) => {
     await lock(tx);
@@ -109,7 +109,8 @@ export async function saveAutomation(db: Db, id: string | null, input: unknown, 
     if (id && !current) return { errors: { form: "This automation no longer exists" } };
     const status = goLive ? "live" : (current?.automations.status ?? "draft");
     const live = status === "live";
-    if (live && !mayBeLive) return { errors: { form: SIGN_IN_AGAIN } };
+    // Including one that was live before: someone could pause it, change it and wait for the owner to resume it.
+    if ((live || (current && status !== "draft")) && !mayBeLive) return { errors: { form: SIGN_IN_AGAIN } };
 
     const parsed = parse(input, live);
     if ("errors" in parsed) return parsed;

@@ -1,12 +1,15 @@
 import { and, desc, eq, gt } from "drizzle-orm";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { getHealth } from "@/lib/insights";
+import { KEEP_DAYS } from "@/lib/privacy";
 import { explain } from "@/lib/reasons";
 import { session as sessions } from "@/lib/schema";
 import { db, instagram, requireOwner } from "@/lib/server";
 import { AuthButton } from "../../auth-button";
 import { ActionButton } from "../action-button";
+import { DeletePerson } from "./delete-person";
 import { resume, setForceAsk, setPaused, signOutOthers } from "./actions";
 
 export const metadata = { title: "Settings" };
@@ -69,6 +72,16 @@ export default async function SettingsPage() {
         <Row
           title={instagram ? "Connected" : "Not connected yet"}
           text={instagram ? (h.lastEventAt ? `Last heard from Instagram: ${formatDateTime(h.lastEventAt)}` : "Nothing has arrived from Instagram yet.") : "The access token is added at launch. Until then nothing can be received or sent."}
+        />
+      </Group>
+
+      <Group title="Data">
+        <Row title="Export everything" text="Automations, people and results in one file. The free database plan has no backups, so save a copy now and then. It contains people’s usernames, so keep it private, and delete old copies when someone asks for their data to be deleted.">
+          <a href="/settings/export" download className="btn">Download</a>
+        </Row>
+        <Row
+          title="Delete a person’s data"
+          text={<>For when someone asks. Usernames and IDs are also removed automatically {KEEP_DAYS} days after a person’s last activity. See the <Link href="/privacy" className="underline underline-offset-2">privacy policy</Link>.<DeletePerson /></>}
         />
       </Group>
 
