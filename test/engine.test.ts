@@ -37,6 +37,15 @@ describe("the whole conversation", () => {
     expect(t.ig.sent).toHaveLength(4);
   });
 
+  test("several link buttons go in one message, each with its own address", async () => {
+    await addAutomation(t.db, {}, { followMode: "off", linkUrl: "https://example.com/x", linkLabel: "One", moreLinks: [{ url: "https://example.com/y", label: "Two" }, { url: "https://example.com/z", label: "Three" }] });
+    await begin();
+    await tapAndDrain();
+    const link = `https://chatflow.test/l/${(await run()).id}`;
+    expect(t.ig.sent).toHaveLength(2);
+    expect(t.ig.sent[1]!.buttons).toEqual([["One", ""], ["Two", "?n=1"], ["Three", "?n=2"]].map(([title, n]) => ({ type: "web_url", title, url: link + n })));
+  });
+
   test("what people write is never stored", async () => {
     await addAutomation(t.db);
     await t.comment("ana", "tools please, my-secret-words");

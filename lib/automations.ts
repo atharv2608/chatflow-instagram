@@ -3,6 +3,7 @@ import * as z from "zod";
 import type { Db } from "./ingest";
 import { automations, automationVersions, defaults, media, runs, settings } from "./schema";
 import { bytes, LIMITS as L, normalize } from "./text";
+import { linksOf } from "./worker";
 
 export const SIGN_IN_AGAIN = "For security, this needs a sign-in from the last 24 hours. Sign out, sign in again, then retry.";
 
@@ -11,6 +12,16 @@ const words = z
   .array(text(L.keyword))
   .max(L.keywords, `Use ${L.keywords} or fewer`)
   .transform((all) => [...new Map(all.filter(normalize).map((k) => [normalize(k), k])).values()]); // no blanks, no repeats
+
+const address = z
+  .string()
+  .trim()
+  .max(L.url)
+  .refine((s) => {
+    if (!s) return true;
+    const url = URL.parse(s);
+    return url?.protocol === "https:" && url.hostname.includes(".") && !url.username && !url.password;
+  }, "Enter a full address that starts with https://");
 
 /** Everything the editor sends. Drafts may be incomplete, but never over a limit. */
 const draftSchema = z.object({
@@ -27,21 +38,13 @@ const draftSchema = z.object({
   followText: text(L.buttonText).refine((s) => bytes(s) <= L.textBytes, "This is too long for Instagram"),
   followLabel: text(L.label),
   contentText: z.string().trim().refine((s) => bytes(s) <= L.textBytes, "This is over Instagram's 1,000-byte limit"),
-  linkUrl: z
-    .string()
-    .trim()
-    .max(L.url)
-    .refine((s) => {
-      if (!s) return true;
-      const url = URL.parse(s);
-      return url?.protocol === "https:" && url.hostname.includes(".") && !url.username && !url.password;
-    }, "Enter a full address that starts with https://"),
-  linkLabel: text(L.label),
+  // Rows without an address are allowed, and left out when saving.
+  links: z.array(z.object({ url: address, label: text(L.label) })).max(L.links),
 });
 
 /** What's also needed before it can go live. */
 const liveSchema = draftSchema.superRefine((a, ctx) => {
-  const need = (ok: unknown, field: keyof Draft, message: string) => ok || ctx.addIssue({ code: "custom", path: [field], message });
+  const need = (ok: unknown, field: Field, message: string) => ok || ctx.addIssue({ code: "custom", path: field.split("."), message });
   need(a.mediaId !== "", "mediaId", "Choose a Reel or post, or “Any post”");
   need(a.anyComment || a.keywords.length, "keywords", "Add at least one keyword, or choose “Any comment”");
   need(!a.dmKeyword || (!a.anyComment && a.keywords.length), "dmKeyword", "This needs at least one keyword");
@@ -50,12 +53,13 @@ const liveSchema = draftSchema.superRefine((a, ctx) => {
   need(a.followMode === "off" || a.followText, "followText", "Write the message about following");
   need(a.followMode !== "require" || a.followLabel, "followLabel", "Name the button");
   need(a.contentText, "contentText", "Write the message people get");
-  need(!a.linkUrl || a.linkLabel, "linkLabel", "Name the link button");
-  need(!a.linkUrl || a.contentText.length <= L.buttonText, "contentText", `With a link button, use ${L.buttonText} characters or fewer`);
+  a.links.forEach((l, i) => need(!l.url || l.label, `links.${i}.label`, "Name the link button"));
+  need(!a.links.some((l) => l.url) || a.contentText.length <= L.buttonText, "contentText", `With a link button, use ${L.buttonText} characters or fewer`);
 });
 
 export type Draft = z.input<typeof draftSchema>;
-export type Errors = Partial<Record<keyof Draft | "form", string>>;
+type Field = keyof Draft | `links.${number}.${"url" | "label"}`;
+export type Errors = Partial<Record<Field | "form", string>>;
 export type Saved = { id: string; errors?: undefined } | { errors: Errors };
 
 function parse(input: unknown, live: boolean): { data: z.output<typeof draftSchema> } | { errors: Errors } {
@@ -66,7 +70,7 @@ function parse(input: unknown, live: boolean): { data: z.output<typeof draftSche
 
 function errorsOf(error: z.ZodError): Errors {
   const errors: Errors = {};
-  for (const issue of error.issues) errors[(issue.path[0] as keyof Draft) ?? "form"] ??= issue.message;
+  for (const issue of error.issues) errors[((issue.path[0] === "links" ? issue.path.join(".") : issue.path[0]) as Field) ?? "form"] ??= issue.message;
   return errors;
 }
 
@@ -88,17 +92,21 @@ async function conflict(tx: Db, accountId: string, id: string | null, a: { media
   return null;
 }
 
-const contentOf = (a: z.output<typeof draftSchema>) => ({
-  firstText: a.firstText,
-  buttonLabel: a.buttonLabel,
-  followMode: a.followMode,
-  followText: a.followText,
-  followLabel: a.followLabel,
-  contentText: a.contentText,
-  linkUrl: a.linkUrl || null,
-  linkLabel: a.linkLabel || null,
-  publicReplies: a.publicReplies,
-});
+const contentOf = ({ links, ...a }: z.output<typeof draftSchema>) => {
+  const [first, ...moreLinks] = links.filter((l) => l.url);
+  return {
+    firstText: a.firstText,
+    buttonLabel: a.buttonLabel,
+    followMode: a.followMode,
+    followText: a.followText,
+    followLabel: a.followLabel,
+    contentText: a.contentText,
+    linkUrl: first?.url ?? null,
+    linkLabel: first?.label || null,
+    moreLinks,
+    publicReplies: a.publicReplies,
+  };
+};
 
 /** Waits for any other change to this account's automations to finish, so two can't both go live with the same keyword. */
 async function lock(tx: Db, accountId: string) {
@@ -168,7 +176,7 @@ export async function getAutomation(db: Db, id: string) {
   const draft: Draft = {
     name: a.name, mediaId: a.mediaId, anyComment: a.anyComment, keywords: a.keywords, excluded: a.excluded, dmKeyword: a.dmKeyword,
     publicReplies: v.publicReplies, firstText: v.firstText, buttonLabel: v.buttonLabel, followMode: v.followMode,
-    followText: v.followText, followLabel: v.followLabel, contentText: v.contentText, linkUrl: v.linkUrl ?? "", linkLabel: v.linkLabel ?? "",
+    followText: v.followText, followLabel: v.followLabel, contentText: v.contentText, links: linksOf(v),
   };
   return { id: a.id, accountId: a.accountId, status: a.status, post, draft };
 }
@@ -188,8 +196,7 @@ const STARTER: Draft = {
   followText: "Follow me first, then tap below and I’ll send it.",
   followLabel: "I’m following now",
   contentText: "",
-  linkUrl: "",
-  linkLabel: "Open",
+  links: [],
 };
 
 const defaultsSchema = draftSchema.pick({ publicReplies: true, firstText: true, buttonLabel: true, followMode: true, followText: true, followLabel: true });

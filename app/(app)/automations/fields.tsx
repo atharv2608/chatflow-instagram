@@ -8,7 +8,7 @@ import { Icon } from "../../icons";
 /** What every field needs. Used by the editor and by the default texts in Settings. */
 export type Fields = { d: Draft; errors: Errors; set: <K extends keyof Draft>(key: K, value: Draft[K]) => void };
 
-export const ariaFor = ({ errors }: Pick<Fields, "errors">, key: keyof Draft) => ({ "aria-invalid": Boolean(errors[key]), "aria-describedby": errors[key] ? `${key}-error` : undefined });
+export const ariaFor = ({ errors }: Pick<Fields, "errors">, key: keyof Errors) => ({ "aria-invalid": Boolean(errors[key]), "aria-describedby": errors[key] ? `${key}-error` : undefined });
 
 export function Step({ n, title, hint, children }: { n: number; title: string; hint?: string; children: ReactNode }) {
   return (
@@ -58,13 +58,49 @@ export function TextField({ d, errors, set, name, label, max, inBytes, rows = 3 
   );
 }
 
-export function LineField({ d, errors, set, name, label, max, ...props }: Fields & { name: "buttonLabel" | "followLabel" | "linkLabel" | "linkUrl"; label: string; max: number } & Pick<InputHTMLAttributes<HTMLInputElement>, "type" | "inputMode" | "placeholder" | "spellCheck">) {
+export function LineField({ d, errors, set, name, label, max, ...props }: Fields & { name: "buttonLabel" | "followLabel"; label: string; max: number } & Pick<InputHTMLAttributes<HTMLInputElement>, "placeholder">) {
   return (
     <div>
       <label htmlFor={name} className="mb-1.5 block text-sm font-medium">{label}</label>
       <input id={name} name={name} value={d[name]} maxLength={max} onChange={(e) => set(name, e.target.value)} className="field" autoComplete="off" {...props} {...ariaFor({ errors }, name)} />
       <Problem id={`${name}-error`}>{errors[name]}</Problem>
     </div>
+  );
+}
+
+/** Up to three buttons under the message, each with its own address. */
+export function LinkFields({ d, errors, set }: Fields) {
+  const change = (i: number, to: Partial<Draft["links"][number]>) => set("links", d.links.map((l, j) => (j === i ? { ...l, ...to } : l)));
+  return (
+    <>
+      {d.links.map((l, i) => {
+        const [url, label] = [`links.${i}.url`, `links.${i}.label`] as const;
+        return (
+          <fieldset key={i} className="rounded-lg border p-4">
+            <legend className="sr-only">Link button {i + 1}</legend>
+            <div className="mb-3 flex items-center justify-between text-sm font-medium">
+              <span aria-hidden="true">Link button {i + 1}</span>
+              <button type="button" aria-label={`Remove link button ${i + 1}`} className="btn p-2" onClick={() => set("links", d.links.filter((_, j) => j !== i))}><Icon name="close" size={16} /></button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
+              <div>
+                <label htmlFor={url} className="mb-1.5 block text-sm">Address</label>
+                <input id={url} name={url} type="url" inputMode="url" value={l.url} maxLength={LIMITS.url} onChange={(e) => change(i, { url: e.target.value })} className="field" autoComplete="off" placeholder="https://…" spellCheck={false} {...ariaFor({ errors }, url)} />
+                <Problem id={`${url}-error`}>{errors[url]}</Problem>
+              </div>
+              <div>
+                <label htmlFor={label} className="mb-1.5 block text-sm">Name</label>
+                <input id={label} name={label} value={l.label} maxLength={LIMITS.label} onChange={(e) => change(i, { label: e.target.value })} className="field" autoComplete="off" placeholder="Open…" {...ariaFor({ errors }, label)} />
+                <Problem id={`${label}-error`}>{errors[label]}</Problem>
+              </div>
+            </div>
+          </fieldset>
+        );
+      })}
+      {d.links.length < LIMITS.links && (
+        <button type="button" className="btn" onClick={() => set("links", [...d.links, { url: "", label: "" }])}><Icon name="plus" size={16} />Add Link Button</button>
+      )}
+    </>
   );
 }
 

@@ -77,10 +77,10 @@ export const button = (text: string, title: string, runId: string) => ({
     payload: { template_type: "button", text, buttons: [{ type: "postback", title, payload: `run:${runId}` }] },
   },
 });
-export const linkButton = (text: string, title: string, url: string) => ({
+export const linkButtons = (text: string, links: { title: string; url: string }[]) => ({
   attachment: {
     type: "template",
-    payload: { template_type: "button", text, buttons: [{ type: "web_url", title, url }] },
+    payload: { template_type: "button", text, buttons: links.map((l) => ({ type: "web_url", ...l })) },
   },
 });
 

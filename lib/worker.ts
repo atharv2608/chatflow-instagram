@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, min, ne, notEx
 import { alias } from "drizzle-orm/pg-core";
 import { nextCheck } from "./follows";
 import type { Db } from "./ingest";
-import { button, hashBody, linkButton, type Meta, MetaError, safeError } from "./meta";
+import { button, hashBody, linkButtons, type Meta, MetaError, safeError } from "./meta";
 import { goneId } from "./privacy";
 import { automationVersions, lanes, messages, runs, settings } from "./schema";
 
@@ -210,6 +210,10 @@ export async function confirm(db: Db, id: number, sent: { metaId: string | null;
   });
 }
 
+/** A message's link buttons, in order. */
+export const linksOf = (v: Pick<typeof automationVersions.$inferSelect, "linkUrl" | "linkLabel" | "moreLinks">) =>
+  v.linkUrl ? [{ url: v.linkUrl, label: v.linkLabel ?? "Open" }, ...v.moreLinks] : [];
+
 const modeOf = (mode: "require" | "ask" | "off", forceAsk: boolean) => (forceAsk && mode === "require" ? "ask" : mode);
 
 // Refusals that sending plain text instead of a button wouldn't fix.
@@ -416,9 +420,10 @@ async function handle(d: Deps, row: Message): Promise<boolean> {
       .where(and(eq(messages.runId, run.id), eq(messages.kind, "content"), eq(messages.status, "sent"), gt(messages.finishedAt, later(now, -DAY))));
     if (today!.n > RESENDS_A_DAY) return skip(db, row, "sent enough today", now);
   }
-  const { contentText: text, linkUrl, linkLabel } = version;
+  const { contentText: text } = version;
+  const links = linksOf(version).map((l, i) => ({ title: l.label, url: `${d.appUrl}/l/${run.id}${i ? `?n=${i}` : ""}` }));
   return deliver("content", text, () =>
-    meta.send(person, linkUrl ? linkButton(text, linkLabel ?? "Open", `${d.appUrl}/l/${run.id}`) : { text }),
+    meta.send(person, links.length ? linkButtons(text, links) : { text }),
   );
 }
 

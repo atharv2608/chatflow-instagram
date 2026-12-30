@@ -44,7 +44,7 @@ export async function testDb(): Promise<{ db: Db; close: () => Promise<void> }> 
   };
 }
 
-type Call = { to: string; text: string; button?: { type: string; payload?: string; url?: string }; at: number; attempted: string };
+type Call = { to: string; text: string; button?: { type: string; payload?: string; url?: string }; buttons?: { title: string; url?: string }[]; at: number; attempted: string };
 type Fault = { status: number; code?: number; subcode?: number; headers?: Record<string, string> } | "timeout" | "sent, then timeout";
 
 /** Behaves like Instagram did in the live test: one private reply per comment, and taps carry the payload. */
@@ -92,7 +92,7 @@ export function fakeInstagram(clock: { now: Date }) {
     if (commentId) replied.add(commentId);
     const to = commentId ? `person-of-${commentId}` : (body.recipient?.id ?? `public:${url.pathname.split("/")[1]}`);
     const metaId = `mid-${state.sent.length}`;
-    state.sent.push({ to, text, button: template?.buttons[0], at: clock.now.getTime(), attempted: metaId });
+    state.sent.push({ to, text, button: template?.buttons[0], buttons: template?.buttons, at: clock.now.getTime(), attempted: metaId });
     if (fault === "sent, then timeout") throw new DOMException("x", "TimeoutError");
     return Response.json({ recipient_id: commentId ? undefined : to, message_id: metaId, id: metaId }, { headers: state.headers });
   });

@@ -145,7 +145,7 @@ test("automations, Reels and numbers don't mix", async () => {
   expect((await listMedia(a.db, OTHER)).map((m) => m.id)).toEqual(["2"]);
   expect(await mediaAge(a.db, "")).toBe(Infinity);
 
-  const draft = { ...VERSION, name: "x", mediaId: null, anyComment: false, keywords: ["TOOLS"], excluded: [], dmKeyword: true, publicReplies: [], followMode: "off" as const, linkUrl: "", linkLabel: "" };
+  const draft = { ...VERSION, name: "x", mediaId: null, anyComment: false, keywords: ["TOOLS"], excluded: [], dmKeyword: true, publicReplies: [], followMode: "off" as const, links: [] };
   const id = async (r: ReturnType<typeof saveAutomation>) => { const x = await r; if (x.errors) throw new Error(JSON.stringify(x.errors)); return x.id; };
   const mine = await id(saveAutomation(a.db, { accountId: ME }, draft, true));
   const theirs = await id(saveAutomation(a.db, { accountId: OTHER }, draft, true)); // the same keyword is fine in another account

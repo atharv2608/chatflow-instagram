@@ -16,13 +16,13 @@ afterEach(async () => { vi.unstubAllGlobals(); await t.close(); });
 
 const draft = (d: Partial<Draft> = {}): Draft => ({
   ...VERSION, name: "A", mediaId: "111", anyComment: false, keywords: ["Tools"], excluded: [], dmKeyword: false,
-  publicReplies: [], followMode: "require", linkUrl: "", linkLabel: "", ...d,
+  publicReplies: [], followMode: "require", links: [], ...d,
 });
 const create = (d: Partial<Draft> = {}, live = true) => saveAutomation(t.db, { accountId: ME }, draft(d), live);
 const idOf = (saved: Awaited<ReturnType<typeof create>>) => { if (saved.errors) throw new Error(JSON.stringify(saved.errors)); return saved.id; };
 
 test("an automation made in the editor works in the engine", async () => {
-  const id = idOf(await create({ mediaId: "111", linkUrl: "https://example.com", linkLabel: "Open" }));
+  const id = idOf(await create({ mediaId: "111", links: [{ url: "https://example.com", label: "Open" }] }));
   await t.comment("ana", "tools!", { media: "111" }); await t.drain();
   expect(t.ig.sent.map((m) => m.text)).toEqual([VERSION.firstText]);
   expect(await listAutomations(t.db, ME)).toMatchObject([{ id, status: "live", started: 1, delivered: 0, hasLink: true, lastRun: expect.any(Date) }]);
@@ -46,7 +46,7 @@ test("saved default texts fill in new automations and leave existing ones alone"
   expect(before).toMatchObject({ followMode: "require", publicReplies: [expect.any(String)] });
   const id = idOf(await create());
   const mine = { publicReplies: ["Sent!", " ", "Check your DMs"], firstText: "Hi!", buttonLabel: "Send it", followMode: "ask", followText: "Follow me", followLabel: "Done" };
-  expect(await saveDefaults(t.db, { ...before, ...mine, contentText: "ignored", linkUrl: "https://evil.example", name: "ignored" })).toBeNull();
+  expect(await saveDefaults(t.db, { ...before, ...mine, contentText: "ignored", links: [{ url: "https://evil.example", label: "x" }], name: "ignored" })).toBeNull();
   const now = await newDraft(t.db);
   expect(now).toEqual({ ...before, ...mine, publicReplies: ["Sent!", "Check your DMs"] });
   expect(await saveDefaults(t.db, { ...mine, firstText: "Hello!" })).toBeNull(); // the second save replaces the first
@@ -64,8 +64,8 @@ test("an old sign-in can only change drafts", async () => {
   await setStatus(t.db, id, "live");
   expect(await saveAutomation(t.db, { id }, draft({ contentText: "Changed" }), false, old)).toHaveProperty("errors.form");
   await setStatus(t.db, id, "paused"); // pausing is always allowed, but it doesn't open the content
-  expect(await saveAutomation(t.db, { id }, draft({ linkUrl: "https://evil.example" }), false, old)).toHaveProperty("errors.form");
-  expect((await getAutomation(t.db, id))!.draft).toMatchObject({ contentText: VERSION.contentText, linkUrl: "" });
+  expect(await saveAutomation(t.db, { id }, draft({ links: [{ url: "https://evil.example", label: "x" }] }), false, old)).toHaveProperty("errors.form");
+  expect((await getAutomation(t.db, id))!.draft).toMatchObject({ contentText: VERSION.contentText, links: [] });
 });
 
 test("two live automations can't compete", async () => {
@@ -104,17 +104,32 @@ test("a copy is a draft, and pausing keeps everything", async () => {
   expect(await setStatus(t.db, id, "live")).toEqual({ id });
 });
 
+test("up to three link buttons are kept in order, and rows without an address are left out", async () => {
+  const links = ["a", "b", "c"].map((x) => ({ url: `https://example.com/${x}`, label: x }));
+  const id = idOf(await create({ links }));
+  const saved = async () => (await getAutomation(t.db, id))!.draft;
+  expect((await saved()).links).toEqual(links);
+  const versions = () => t.db.$count(automationVersions);
+  const before = await versions();
+  await saveAutomation(t.db, { id }, await saved(), false);
+  expect(await versions()).toBe(before); // nothing changed
+  await saveAutomation(t.db, { id }, draft({ links: [{ url: " ", label: "x" }, links[2]!, links[0]!] }), false);
+  expect((await saved()).links).toEqual([links[2], links[0]]);
+  await saveAutomation(t.db, { id }, draft({ links: [] }), false);
+  expect((await saved()).links).toEqual([]);
+});
+
 test("bad input is refused", async () => {
   const long = "ह".repeat(400); // 400 characters, 1,200 bytes
   expect(bytes(long)).toBe(1200);
-  const refused: [Partial<Record<keyof Draft, unknown>>, keyof Draft][] = [
+  const refused: [Partial<Record<keyof Draft, unknown>>, string][] = [
     [{ name: "" }, "name"], [{ mediaId: "1 or 1=1" }, "mediaId"], [{ mediaId: "999" }, "mediaId"], [{ keywords: ["🔥", " "] }, "keywords"],
     [{ keywords: Array(21).fill("x") }, "keywords"], [{ contentText: long }, "contentText"], [{ firstText: long }, "firstText"],
     [{ buttonLabel: "x".repeat(20) }, "buttonLabel"], [{ followMode: "always" }, "followMode"], [{ publicReplies: Array(6).fill("x") }, "publicReplies"],
-    [{ linkUrl: "http://example.com" }, "linkUrl"], [{ linkUrl: "javascript:alert(1)" }, "linkUrl"], [{ linkUrl: "https://a:b@example.com" }, "linkUrl"],
-    [{ linkUrl: "https://example.com", linkLabel: "" }, "linkLabel"], [{ linkUrl: "https://example.com", linkLabel: "Go", contentText: "x".repeat(641) }, "contentText"],
+    ...["http://example.com", "javascript:alert(1)", "https://a:b@example.com"].map((url) => [{ links: [{ url: "https://example.com", label: "Go" }, { url, label: "Go" }] }, "links.1.url"] as [object, string]),
+    [{ links: [{ url: "", label: "" }, { url: "https://example.com", label: "" }] }, "links.1.label"], [{ links: Array(4).fill({ url: "https://example.com", label: "Go" }) }, "links"], [{ links: [{ url: "https://example.com", label: "Go" }], contentText: "x".repeat(641) }, "contentText"],
   ];
-  for (const [change, field] of refused) expect((await saveAutomation(t.db, { accountId: ME }, { ...draft(), ...change }, true)).errors, JSON.stringify(change).slice(0, 60)).toHaveProperty(field);
+  for (const [change, field] of refused) expect((await saveAutomation(t.db, { accountId: ME }, { ...draft(), ...change }, true)).errors, JSON.stringify(change).slice(0, 60)).toHaveProperty([field]);
   for (const junk of [null, 5, [], {}]) expect((await saveAutomation(t.db, { accountId: ME }, junk, false)).errors).toBeTruthy();
   expect(await listAutomations(t.db, ME)).toEqual([]);
 });

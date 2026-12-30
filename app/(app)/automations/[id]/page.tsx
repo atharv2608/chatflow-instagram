@@ -53,7 +53,7 @@ export default async function AutomationPage({ params, searchParams }: PageProps
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="card p-5">
           <h2 className="mb-4 text-sm font-medium">How far people got</h2>
-          <Funnel t={totals} showFollow={d.followMode === "require"} showClick={Boolean(d.linkUrl) || totals.clicked > 0} />
+          <Funnel t={totals} showFollow={d.followMode === "require"} showClick={d.links.length > 0 || totals.clicked > 0} />
           {totals.followed > 0 && <p className="mt-4 border-t pt-4 text-sm">Still following: <strong className="font-medium tabular-nums">{formatNumber(totals.followed - totals.unfollowed)} of {formatNumber(totals.followed)}</strong></p>}
           {totals.missed > 0 && <div className="mt-4 border-t pt-4"><Missed t={totals} /></div>}
         </section>

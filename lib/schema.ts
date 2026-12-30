@@ -6,6 +6,7 @@ import {
   check,
   index,
   integer,
+  json,
   pgTable,
   primaryKey,
   text,
@@ -120,6 +121,7 @@ export const automationVersions = pgTable("automation_versions", {
   contentText: text("content_text").notNull(),
   linkUrl: text("link_url"),
   linkLabel: text("link_label"),
+  moreLinks: json("more_links").$type<{ url: string; label: string }[]>().notNull().default([]), // the second and third link buttons
   publicReplies: text("public_replies").array().notNull().default([]),
   createdAt: created(),
 }).enableRLS();

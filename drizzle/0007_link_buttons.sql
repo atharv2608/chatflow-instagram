@@ -1,0 +1,1 @@
+ALTER TABLE "automation_versions" ADD COLUMN "more_links" json DEFAULT '[]'::json NOT NULL;

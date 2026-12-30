@@ -10,7 +10,7 @@ import { Icon } from "../../icons";
 import { StatusBadge } from "../status";
 import { Thumb } from "../thumb";
 import { refreshMedia, save } from "./actions";
-import { ariaFor, Choice, type Fields, LineField, Problem, Step, TextField, TextSteps } from "./fields";
+import { ariaFor, Choice, type Fields, LinkFields, Problem, Step, TextField, TextSteps } from "./fields";
 import { Phone } from "./phone";
 import { TagInput } from "./tag-input";
 
@@ -32,7 +32,7 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft((old) => ({ ...old, [key]: value }));
-    setErrors((old) => ({ ...old, [key]: undefined }));
+    setErrors((old) => Object.fromEntries(Object.entries(old).filter(([k]) => k.split(".")[0] !== key)));
     setMessage("");
   };
 
@@ -83,6 +83,7 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
   const aria = (key: keyof Draft) => ariaFor(fields, key);
   const chosen = posts.find((p) => p.id === d.mediaId);
   const live = status === "live";
+  const hasLink = d.links.some((l) => l.url);
 
   return (
     <form ref={form} onSubmit={(e) => { e.preventDefault(); submit(live); }}>
@@ -180,9 +181,8 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
           <TextSteps from={3} {...fields} />
 
           <Step n={6} title="What they get">
-            <TextField {...fields} name="contentText" label="Message" max={d.linkUrl ? LIMITS.buttonText : LIMITS.textBytes} inBytes={!d.linkUrl} rows={6} />
-            <LineField {...fields} name="linkUrl" label="Link button address (optional)" max={LIMITS.url} type="url" inputMode="url" placeholder="https://…" spellCheck={false} />
-            {d.linkUrl && <LineField {...fields} name="linkLabel" label="Link button name" max={LIMITS.label} />}
+            <TextField {...fields} name="contentText" label="Message" max={hasLink ? LIMITS.buttonText : LIMITS.textBytes} inBytes={!hasLink} rows={6} />
+            <LinkFields {...fields} />
           </Step>
         </div>
 

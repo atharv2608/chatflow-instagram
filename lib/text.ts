@@ -21,4 +21,5 @@ export const LIMITS = {
   replies: 5,
   reply: 300,
   url: 2000,
+  links: 3, // buttons in one message
 };
