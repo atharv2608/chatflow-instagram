@@ -30,23 +30,27 @@ export async function POST(request: Request) {
     return reply(400);
   }
   const now = new Date();
-  try {
-    // One delivery can hold events for several accounts.
-    const ids = accounts.map((a) => a.id).filter((id) => Array.isArray(body?.entry) && body.entry.some((e: any) => e?.id === id));
-    let work = false;
-    for (const id of ids) if (await ingest(db, id, parseEvents(body, id, now), now)) work = true;
-    // The schedule covers a failed wake-up.
-    if (work)
-      after(() => wake().catch((e) => console.error("webhook: wake", safeError(e))));
-    after(() =>
-      db
-        .update(settings)
-        .set({ lastEventAt: now })
-        .where(and(inArray(settings.accountId, ids), or(isNull(settings.lastEventAt), lt(settings.lastEventAt, new Date(now.getTime() - 60_000))))),
-    );
-  } catch (e) {
-    console.error("webhook:", safeError(e));
-    return reply(500); // Meta sends the batch again
+  // One delivery can hold events for several accounts. A failure in one must not hold up the others.
+  const ids = accounts.map((a) => a.id).filter((id) => Array.isArray(body?.entry) && body.entry.some((e: any) => e?.id === id));
+  let work = false;
+  let failed = false;
+  for (const id of ids) {
+    try {
+      if (await ingest(db, id, parseEvents(body, id, now), now)) work = true;
+    } catch (e) {
+      console.error("webhook:", safeError(e));
+      failed = true;
+    }
   }
+  // The schedule covers a failed wake-up.
+  if (work) after(() => wake().catch((e) => console.error("webhook: wake", safeError(e))));
+  if (failed) return reply(500); // Meta sends the batch again. What was saved isn't saved twice
+  after(() =>
+    db
+      .update(settings)
+      .set({ lastEventAt: now })
+      .where(and(inArray(settings.accountId, ids), or(isNull(settings.lastEventAt), lt(settings.lastEventAt, new Date(now.getTime() - 60_000)))))
+      .catch((e) => console.error("webhook: last event", safeError(e))),
+  );
   return reply(200);
 }

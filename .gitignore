@@ -3,6 +3,7 @@
 !.env.example
 *.db*
 *.pem
+backups
 
 node_modules
 .next

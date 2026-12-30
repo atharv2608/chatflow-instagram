@@ -1,6 +1,6 @@
 import "server-only";
 import { send } from "@vercel/queue";
-import { eq, isNotNull } from "drizzle-orm";
+import { and, eq, gt, isNotNull, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -12,7 +12,7 @@ import { authEnv, createAuth } from "./auth";
 import { metaClient, safeError } from "./meta";
 import { cleanUp } from "./privacy";
 import * as schema from "./schema";
-import { settings } from "./schema";
+import { lanes, settings } from "./schema";
 import { work } from "./worker";
 
 const env = authEnv
@@ -72,9 +72,11 @@ export function ownAccount(id: unknown) {
 /** The accounts with their names and pictures. A new one has no name until the worker has run once. */
 export const listAccounts = cache(async () => {
   const rows = await db.select({ id: settings.accountId, username: settings.username, pictureUrl: settings.pictureUrl, stopped: isNotNull(settings.pauseReason) }).from(settings);
+  // Only a stop that waits for the owner. A limit set by Instagram ends by itself.
+  const held = await db.select({ id: lanes.accountId }).from(lanes).where(and(gt(lanes.blockedUntil, new Date()), like(lanes.reason, "%failures in a row%")));
   return accounts.map(({ id }, i) => {
     const row = rows.find((r) => r.id === id);
-    return { id, username: row?.username ?? null, label: row?.username ?? `Account ${i + 1}`, pictureUrl: row?.pictureUrl ?? null, stopped: Boolean(row?.stopped) };
+    return { id, username: row?.username ?? null, label: row?.username ?? `Account ${i + 1}`, pictureUrl: row?.pictureUrl ?? null, stopped: Boolean(row?.stopped) || held.some((l) => l.id === id) };
   });
 });
 
