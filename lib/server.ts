@@ -16,8 +16,9 @@ const env = authEnv
   .extend({ DATABASE_URL: z.url(), DATABASE_CA_CERT: z.string().includes("BEGIN CERTIFICATE") })
   .parse(process.env);
 
-// Supabase's transaction pooler doesn't support prepared statements.
-const sql = postgres(env.DATABASE_URL, { prepare: false, max: 1, ssl: { ca: env.DATABASE_CA_CERT } });
+// Supabase's transaction pooler doesn't support prepared statements. It also hangs if a second query is sent before
+// the first is answered, so max_pipeline must stay 1. A plain Postgres doesn't show this, so tests won't catch it.
+const sql = postgres(env.DATABASE_URL, { prepare: false, max: 1, max_pipeline: 1, ssl: { ca: env.DATABASE_CA_CERT } });
 
 export const db = drizzle(sql, { schema });
 export const auth = createAuth(db, env);
