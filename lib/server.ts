@@ -48,6 +48,20 @@ export const meta = reader.success
     })
   : null;
 
+let account = { name: null as string | null, until: 0 };
+/** The connected account's username, or null. Kept for a day (a minute after a failure), because a public page uses it. */
+export async function accountName() {
+  if (meta && Date.now() > account.until) {
+    account.until = Date.now() + 60_000; // other visitors don't ask at the same time
+    try {
+      account = { name: await meta.username(), until: Date.now() + 86_400_000 };
+    } catch (e) {
+      console.error("username:", safeError(e));
+    }
+  }
+  return account.name;
+}
+
 // Left out of every environment until launch. Without all of them the webhook answers 404 and the worker does nothing.
 const instagramEnv = z
   .object({

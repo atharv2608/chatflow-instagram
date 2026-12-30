@@ -1,20 +1,23 @@
 import { KEEP_DAYS } from "@/lib/privacy";
+import { accountName } from "@/lib/server";
 
-export const metadata = { title: "Privacy Policy", description: "What ChatFlow keeps when you comment on or message @your_username on Instagram." };
+export const metadata = { title: "Privacy Policy", description: "What ChatFlow keeps when you comment on or message the Instagram account that uses it." };
 
 const Part = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="mt-8 space-y-3"><h2 className="text-lg font-semibold">{title}</h2>{children}</section>
 );
 const list = "list-disc space-y-1.5 pl-5";
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  const name = await accountName();
+  const link = "underline underline-offset-2";
   return (
     <main className="mx-auto max-w-2xl px-6 py-12 leading-relaxed">
       <h1 className="text-3xl font-semibold">Privacy Policy</h1>
       <p className="mt-2 text-sm text-muted">Last updated 30 December 2026</p>
       <p className="mt-6">
         ChatFlow is a private tool run by the owner of the Instagram account{" "}
-        <a href="https://www.instagram.com/your_username/" className="underline underline-offset-2">@your_username</a>. When you comment a keyword on one of that
+        {name ? <a href={`https://www.instagram.com/${name}/`} className={link}>@{name}</a> : "that messaged you"}. When you comment a keyword on one of that
         account’s posts, or send it as a message, ChatFlow replies with what the post promised. This page explains what it keeps about you.
       </p>
 
@@ -23,7 +26,7 @@ export default function PrivacyPage() {
           <li>Your Instagram username, and the ID Instagram gives this account for you.</li>
           <li>The ID of your comment or message, but not what you wrote.</li>
           <li>When you started, tapped a button, received the content and opened its link.</li>
-          <li>Whether you followed @your_username when ChatFlow checked, because some content is for followers.</li>
+          <li>Whether you followed {name ? `@${name}` : "the account"} when ChatFlow checked, because some content is for followers.</li>
         </ul>
         <p>Your comments and messages are read once to look for the keyword, and are not saved by ChatFlow. They stay on Instagram as usual.</p>
       </Part>
@@ -36,7 +39,7 @@ export default function PrivacyPage() {
         <ul className={list}>
           <li>Meta, which runs Instagram and delivers the messages.</li>
           <li>Vercel, which runs the app. Like most hosts, it keeps short-lived technical logs, which can include your IP address if you open a link.</li>
-          <li>Supabase, which stores the database in Mumbai, India.</li>
+          <li>Supabase, which stores the database.</li>
         </ul>
       </Part>
 
@@ -46,7 +49,7 @@ export default function PrivacyPage() {
 
       <Part title="Ask for your data, or have it deleted">
         <p>
-          Send a message to <a href="https://ig.me/m/your_username" className="underline underline-offset-2">@your_username on Instagram</a> that says “Delete my data” or
+          Send a message to {name ? <a href={`https://ig.me/m/${name}`} className={link}>@{name} on Instagram</a> : "the account that messaged you, on Instagram,"} that says “Delete my data” or
           “Show my data”. It is done within 30 days, usually much sooner, and removes the same things straight away. Your messages on Instagram itself are not affected; you can delete those in the Instagram app.
         </p>
       </Part>
