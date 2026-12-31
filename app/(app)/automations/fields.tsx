@@ -74,27 +74,32 @@ export function Choice<T extends string | boolean>({ name, label, value, options
   );
 }
 
-/** With a button, it looks like the message people get: the text, and the button under it. */
+const Counted = ({ id, label, used, max, unit = "" }: { id: string; label: string; used: number; max: number; unit?: string }) => (
+  <div className="mb-1.5 flex justify-between gap-3 text-sm">
+    <label htmlFor={id} className="font-medium">{label}</label>
+    <span className={`tabular-nums ${used > max ? "font-semibold text-bad" : "text-muted"}`}>{used}/{max}{unit}</span>
+  </div>
+);
+
+/** A message, and the name of the button under it if it has one. */
 export function TextField({ d, errors, set, name, label, max, inBytes, rows = 3, button }: Fields & {
-  name: "firstText" | "coverText" | "followText" | "contentText"; label: string; max: number; inBytes?: boolean; rows?: number; button?: { name: "buttonLabel" | "followLabel"; max: number };
+  name: "firstText" | "coverText" | "followText" | "contentText"; label: string; max: number; inBytes?: boolean; rows?: number; button?: "buttonLabel" | "followLabel";
 }) {
-  const used = inBytes ? bytes(d[name]) : d[name].length;
   return (
-    <div>
-      <div className="mb-1.5 flex justify-between gap-3 text-sm">
-        <label htmlFor={name} className="font-medium">{label}</label>
-        <span className={`tabular-nums ${used > max ? "font-semibold text-bad" : "text-muted"}`}>{used}/{max}{inBytes && " bytes"}</span>
+    <>
+      <div>
+        <Counted id={name} label={label} used={inBytes ? bytes(d[name]) : d[name].length} max={max} unit={inBytes ? " bytes" : ""} />
+        <textarea id={name} name={name} rows={rows} value={d[name]} onChange={(e) => set(name, e.target.value)} className={`field block field-sizing-content ${rows > 1 ? "min-h-20" : "resize-none"}`} autoComplete="off" {...ariaFor({ errors }, name)} />
+        <Problem id={`${name}-error`}>{errors[name]}</Problem>
       </div>
-      <textarea id={name} name={name} rows={rows} value={d[name]} onChange={(e) => set(name, e.target.value)} className={`field block field-sizing-content ${rows > 1 ? "min-h-20" : ""} ${button ? "rounded-b-none" : ""}`} autoComplete="off" {...ariaFor({ errors }, name)} />
       {button && (
-        <div className="flex items-center gap-3 rounded-b-md border border-t-0 border-edge px-3 py-1 has-[[aria-invalid=true]]:border-bad">
-          <label htmlFor={button.name} className="text-xs text-muted">Button</label>
-          <input id={button.name} name={button.name} value={d[button.name]} maxLength={button.max} onChange={(e) => set(button.name, e.target.value)} className="min-h-9 min-w-0 flex-1 rounded-md bg-transparent px-2 text-center text-base font-medium md:text-sm" autoComplete="off" {...ariaFor({ errors }, button.name)} />
+        <div>
+          <Counted id={button} label="Button" used={d[button].length} max={LIMITS.label} />
+          <input id={button} name={button} value={d[button]} maxLength={LIMITS.label} onChange={(e) => set(button, e.target.value)} className="field" autoComplete="off" {...ariaFor({ errors }, button)} />
+          <Problem id={`${button}-error`}>{errors[button]}</Problem>
         </div>
       )}
-      <Problem id={`${name}-error`}>{errors[name]}</Problem>
-      {button && <Problem id={`${button.name}-error`}>{errors[button.name]}</Problem>}
-    </div>
+    </>
   );
 }
 
@@ -160,10 +165,10 @@ export function TextSteps({ from, fold, ...fields }: Fields & { from: number; fo
         {d.cover ? (
           <>
             <TextField {...fields} name="firstText" label="Title" max={LIMITS.card} rows={1} />
-            <TextField {...fields} name="coverText" label="Line under the title" max={LIMITS.card} rows={1} button={{ name: "buttonLabel", max: LIMITS.label }} />
+            <TextField {...fields} name="coverText" label="Line under the title" max={LIMITS.card} rows={1} button="buttonLabel" />
           </>
         ) : (
-          <TextField {...fields} name="firstText" label="Message" max={LIMITS.buttonText} button={{ name: "buttonLabel", max: LIMITS.label }} />
+          <TextField {...fields} name="firstText" label="Message" max={LIMITS.buttonText} button="buttonLabel" />
         )}
         {d.firstLinks.length > 0 && <p className="text-sm text-muted">Link buttons in this message open straight away, even for people who don’t follow you. Their clicks aren’t counted.</p>}
         <LinkFields {...fields} name="firstLinks" />
@@ -179,7 +184,7 @@ export function TextSteps({ from, fold, ...fields }: Fields & { from: number; fo
           ]}
         />
         {d.followMode === "require" && <p className="text-sm text-muted">Requiring a follow may go against Instagram’s spam policy. “Ask” is safer.</p>}
-        {d.followMode !== "off" && <TextField {...fields} name="followText" label="Message to people who don’t follow you" max={LIMITS.buttonText} button={d.followMode === "require" ? { name: "followLabel", max: LIMITS.label } : undefined} />}
+        {d.followMode !== "off" && <TextField {...fields} name="followText" label="Message to people who don’t follow you" max={LIMITS.buttonText} button={d.followMode === "require" ? "followLabel" : undefined} />}
       </Step>
     </>
   );
