@@ -76,7 +76,7 @@ export function Choice<T extends string | boolean>({ name, label, value, options
 
 /** With a button, it looks like the message people get: the text, and the button under it. */
 export function TextField({ d, errors, set, name, label, max, inBytes, rows = 3, button }: Fields & {
-  name: "firstText" | "followText" | "contentText"; label: string; max: number; inBytes?: boolean; rows?: number; button?: { name: "buttonLabel" | "followLabel"; max: number };
+  name: "firstText" | "coverText" | "followText" | "contentText"; label: string; max: number; inBytes?: boolean; rows?: number; button?: { name: "buttonLabel" | "followLabel"; max: number };
 }) {
   const used = inBytes ? bytes(d[name]) : d[name].length;
   return (
@@ -85,7 +85,7 @@ export function TextField({ d, errors, set, name, label, max, inBytes, rows = 3,
         <label htmlFor={name} className="font-medium">{label}</label>
         <span className={`tabular-nums ${used > max ? "font-semibold text-bad" : "text-muted"}`}>{used}/{max}{inBytes && " bytes"}</span>
       </div>
-      <textarea id={name} name={name} rows={rows} value={d[name]} onChange={(e) => set(name, e.target.value)} className={`field block field-sizing-content min-h-20 ${button ? "rounded-b-none" : ""}`} autoComplete="off" {...ariaFor({ errors }, name)} />
+      <textarea id={name} name={name} rows={rows} value={d[name]} onChange={(e) => set(name, e.target.value)} className={`field block field-sizing-content ${rows > 1 ? "min-h-20" : ""} ${button ? "rounded-b-none" : ""}`} autoComplete="off" {...ariaFor({ errors }, name)} />
       {button && (
         <div className="flex items-center gap-3 rounded-b-md border border-t-0 border-edge px-3 py-1 has-[[aria-invalid=true]]:border-bad">
           <label htmlFor={button.name} className="text-xs text-muted">Button</label>
@@ -98,13 +98,14 @@ export function TextField({ d, errors, set, name, label, max, inBytes, rows = 3,
   );
 }
 
-/** Up to three buttons under the message, each with its own address. */
-export function LinkFields({ d, errors, set }: Fields) {
-  const change = (i: number, to: Partial<Draft["links"][number]>) => set("links", d.links.map((l, j) => (j === i ? { ...l, ...to } : l)));
+/** Link buttons under a message, each with its own address. */
+export function LinkFields({ d, errors, set, name }: Fields & { name: "links" | "firstLinks" }) {
+  const links = d[name];
+  const change = (i: number, to: Partial<Draft["links"][number]>) => set(name, links.map((l, j) => (j === i ? { ...l, ...to } : l)));
   return (
     <>
-      {d.links.map((l, i) => {
-        const [url, label] = [`links.${i}.url`, `links.${i}.label`] as const;
+      {links.map((l, i) => {
+        const [url, label] = [`${name}.${i}.url`, `${name}.${i}.label`] as const;
         return (
           <fieldset key={i} className="border-t pt-4">
             <legend className="sr-only">Link button {i + 1}</legend>
@@ -120,13 +121,13 @@ export function LinkFields({ d, errors, set }: Fields) {
                 <input id={label} name={label} value={l.label} maxLength={LIMITS.label} onChange={(e) => change(i, { label: e.target.value })} className="field" autoComplete="off" placeholder="Open…" {...ariaFor({ errors }, label)} />
                 <Problem id={`${label}-error`}>{errors[label]}</Problem>
               </div>
-              <button type="button" aria-label={`Remove link button ${i + 1}`} className="btn btn-quiet mt-[26px] size-9 p-0" onClick={() => set("links", d.links.filter((_, j) => j !== i))}><Icon name="close" size={16} /></button>
+              <button type="button" aria-label={`Remove link button ${i + 1}`} className="btn btn-quiet mt-[26px] size-9 p-0" onClick={() => set(name, links.filter((_, j) => j !== i))}><Icon name="close" size={16} /></button>
             </div>
           </fieldset>
         );
       })}
-      {d.links.length < LIMITS.links && (
-        <button type="button" className="btn" onClick={() => set("links", [...d.links, { url: "", label: "" }])}><Icon name="plus" size={16} />Add Link Button</button>
+      {links.length < LIMITS[name] && (
+        <button type="button" className="btn" onClick={() => set(name, [...links, { url: "", label: "" }])}><Icon name="plus" size={16} />Add Link Button</button>
       )}
     </>
   );
@@ -152,7 +153,20 @@ export function TextSteps({ from, fold, ...fields }: Fields & { from: number; fo
       </Step>
 
       <Step n={from + 1} title="First DM" summary={summary(d.firstText || "Nothing written yet")} hint="Instagram allows one DM per comment until the person answers, so this one needs a button.">
-        <TextField {...fields} name="firstText" label="Message" max={LIMITS.buttonText} button={{ name: "buttonLabel", max: LIMITS.label }} />
+        <label className="flex items-start gap-2.5 text-sm">
+          <input type="checkbox" name="cover" checked={d.cover} onChange={(e) => set("cover", e.target.checked)} className="mt-0.5" />
+          <span><span className="block font-medium">Show the Reel’s cover</span><span className="text-muted">A card with the picture on top. Instagram shows the middle square of the cover and allows two short lines under it.</span></span>
+        </label>
+        {d.cover ? (
+          <>
+            <TextField {...fields} name="firstText" label="Title" max={LIMITS.card} rows={1} />
+            <TextField {...fields} name="coverText" label="Line under the title" max={LIMITS.card} rows={1} button={{ name: "buttonLabel", max: LIMITS.label }} />
+          </>
+        ) : (
+          <TextField {...fields} name="firstText" label="Message" max={LIMITS.buttonText} button={{ name: "buttonLabel", max: LIMITS.label }} />
+        )}
+        {d.firstLinks.length > 0 && <p className="text-sm text-muted">Link buttons in this message open straight away, even for people who don’t follow you. Their clicks aren’t counted.</p>}
+        <LinkFields {...fields} name="firstLinks" />
       </Step>
 
       <Step n={from + 2} title="Follow step" summary={summary({ require: "Require", ask: "Ask", off: "Off" }[d.followMode] + (d.followMode === "off" ? "" : ` · ${d.followText}`))}>

@@ -23,6 +23,10 @@ const address = z
     return url?.protocol === "https:" && url.hostname.includes(".") && !url.username && !url.password;
   }, "Enter a full address that starts with https://");
 
+// Rows without an address are allowed, and left out when saving.
+const linkRows = (max: number) => z.array(z.object({ url: address, label: text(L.label) })).max(max);
+const filled = <T extends { url: string }>(links: T[]) => links.filter((l) => l.url);
+
 /** Everything the editor sends. Drafts may be incomplete, but never over a limit. */
 const draftSchema = z.object({
   name: text(L.name).min(1, "Give it a name"),
@@ -34,12 +38,14 @@ const draftSchema = z.object({
   publicReplies: z.array(text(L.reply)).max(L.replies).transform((all) => all.filter(Boolean)),
   firstText: text(L.buttonText).refine((s) => bytes(s) <= L.firstBytes, "This is too long for Instagram"),
   buttonLabel: text(L.label),
+  cover: z.boolean(),
+  coverText: text(L.card),
+  firstLinks: linkRows(L.firstLinks),
   followMode: z.enum(["require", "ask", "off"]),
   followText: text(L.buttonText).refine((s) => bytes(s) <= L.textBytes, "This is too long for Instagram"),
   followLabel: text(L.label),
   contentText: z.string().trim().refine((s) => bytes(s) <= L.textBytes, "This is over Instagram's 1,000-byte limit"),
-  // Rows without an address are allowed, and left out when saving.
-  links: z.array(z.object({ url: address, label: text(L.label) })).max(L.links),
+  links: linkRows(L.links),
 });
 
 /** What's also needed before it can go live. */
@@ -50,15 +56,16 @@ const liveSchema = draftSchema.superRefine((a, ctx) => {
   need(!a.dmKeyword || (!a.anyComment && a.keywords.length), "dmKeyword", "This needs at least one keyword");
   need(a.firstText, "firstText", "Write the first message");
   need(a.buttonLabel, "buttonLabel", "Name the button");
+  need(!a.cover || a.firstText.length <= L.card, "firstText", `With the cover, use ${L.card} characters or fewer. The rest can go in the line below`);
   need(a.followMode === "off" || a.followText, "followText", "Write the message about following");
   need(a.followMode !== "require" || a.followLabel, "followLabel", "Name the button");
   need(a.contentText, "contentText", "Write the message people get");
-  a.links.forEach((l, i) => need(!l.url || l.label, `links.${i}.label`, "Name the link button"));
+  for (const key of ["firstLinks", "links"] as const) a[key].forEach((l, i) => need(!l.url || l.label, `${key}.${i}.label`, "Name the link button"));
   need(!a.links.some((l) => l.url) || a.contentText.length <= L.buttonText, "contentText", `With a link button, use ${L.buttonText} characters or fewer`);
 });
 
 export type Draft = z.input<typeof draftSchema>;
-type Field = keyof Draft | `links.${number}.${"url" | "label"}`;
+type Field = keyof Draft | `${"links" | "firstLinks"}.${number}.${"url" | "label"}`;
 export type Errors = Partial<Record<Field | "form", string>>;
 export type Saved = { id: string; errors?: undefined } | { errors: Errors };
 
@@ -70,7 +77,7 @@ function parse(input: unknown, live: boolean): { data: z.output<typeof draftSche
 
 function errorsOf(error: z.ZodError): Errors {
   const errors: Errors = {};
-  for (const issue of error.issues) errors[((issue.path[0] === "links" ? issue.path.join(".") : issue.path[0]) as Field) ?? "form"] ??= issue.message;
+  for (const issue of error.issues) errors[((issue.path.length > 2 ? issue.path.join(".") : issue.path[0]) as Field) ?? "form"] ??= issue.message;
   return errors;
 }
 
@@ -93,10 +100,13 @@ async function conflict(tx: Db, accountId: string, id: string | null, a: { media
 }
 
 const contentOf = ({ links, ...a }: z.output<typeof draftSchema>) => {
-  const [first, ...moreLinks] = links.filter((l) => l.url);
+  const [first, ...moreLinks] = filled(links);
   return {
     firstText: a.firstText,
     buttonLabel: a.buttonLabel,
+    cover: a.cover,
+    coverText: a.coverText,
+    firstLinks: filled(a.firstLinks),
     followMode: a.followMode,
     followText: a.followText,
     followLabel: a.followLabel,
@@ -175,7 +185,7 @@ export async function getAutomation(db: Db, id: string) {
   const { automations: a, automation_versions: v, media: post } = row;
   const draft: Draft = {
     name: a.name, mediaId: a.mediaId, anyComment: a.anyComment, keywords: a.keywords, excluded: a.excluded, dmKeyword: a.dmKeyword,
-    publicReplies: v.publicReplies, firstText: v.firstText, buttonLabel: v.buttonLabel, followMode: v.followMode,
+    publicReplies: v.publicReplies, firstText: v.firstText, buttonLabel: v.buttonLabel, cover: v.cover, coverText: v.coverText, firstLinks: v.firstLinks, followMode: v.followMode,
     followText: v.followText, followLabel: v.followLabel, contentText: v.contentText, links: linksOf(v),
   };
   return { id: a.id, accountId: a.accountId, status: a.status, post, draft };
@@ -192,6 +202,9 @@ const STARTER: Draft = {
   publicReplies: ["Sent! Check your DMs 📩"],
   firstText: "Hey! Tap below and I’ll send it to you.",
   buttonLabel: "Send it to me",
+  cover: false,
+  coverText: "",
+  firstLinks: [],
   followMode: "require",
   followText: "Follow me first, then tap below and I’ll send it.",
   followLabel: "I’m following now",
@@ -199,7 +212,7 @@ const STARTER: Draft = {
   links: [],
 };
 
-const defaultsSchema = draftSchema.pick({ publicReplies: true, firstText: true, buttonLabel: true, followMode: true, followText: true, followLabel: true });
+const defaultsSchema = draftSchema.pick({ publicReplies: true, firstText: true, buttonLabel: true, cover: true, coverText: true, firstLinks: true, followMode: true, followText: true, followLabel: true });
 
 /** A new automation, with the owner's saved texts filled in. */
 export async function newDraft(db: Db): Promise<Draft> {
@@ -209,9 +222,10 @@ export async function newDraft(db: Db): Promise<Draft> {
 
 /** Saves the texts for new automations. Blanks are allowed: they're filled in per automation, which can't go live without them. */
 export async function saveDefaults(db: Db, input: unknown): Promise<Errors | null> {
-  const parsed = defaultsSchema.safeParse(input); // keeps only the six fields above
+  const parsed = defaultsSchema.safeParse(input); // keeps only the fields above
   if (!parsed.success) return errorsOf(parsed.error);
-  await db.insert(defaults).values(parsed.data).onConflictDoUpdate({ target: defaults.id, set: parsed.data });
+  const row = { ...parsed.data, firstLinks: filled(parsed.data.firstLinks) };
+  await db.insert(defaults).values(row).onConflictDoUpdate({ target: defaults.id, set: row });
   return null;
 }
 

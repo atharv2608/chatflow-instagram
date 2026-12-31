@@ -19,7 +19,7 @@ const comment = (id: string, person: string, text: string, age = 0, extra: objec
 const live = (since = 3 * DAY, a = {}, v = {}) => addAutomation(t.db, { liveSince: ago(since), ...a }, v);
 const sweep = async () => { t.pass(5 * 60_000); t.ig.calls.length = 0; return sweepComments(t.deps); };
 const people = async () => (await t.runs()).map((r) => r.personId).sort();
-const input = { ...VERSION, name: "A", mediaId: "1", anyComment: false, keywords: ["tools"], excluded: [], dmKeyword: false, publicReplies: [], followMode: "off" as const, links: [] };
+const input = { ...VERSION, name: "A", mediaId: "1", anyComment: false, keywords: ["tools"], excluded: [], dmKeyword: false, publicReplies: [], followMode: "off" as const, cover: false, coverText: "", firstLinks: [], links: [] };
 
 test("a missed comment gets one DM and one public reply, however often it's found or notified", async () => {
   await live(DAY, {}, { publicReplies: ["Sent!"] });

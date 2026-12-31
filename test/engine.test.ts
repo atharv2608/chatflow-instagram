@@ -176,6 +176,60 @@ describe("typed messages", () => {
   });
 });
 
+describe("the first DM's cover and links", () => {
+  const COVER = { followMode: "off" as const, cover: true, firstText: "Your code\nis ready", coverText: "Tap below", firstLinks: [{ url: "https://example.com/x", label: "Site" }] };
+  const site = { type: "web_url", title: "Site", url: "https://example.com/x" };
+  const kinds = async () => (await t.messages()).filter((m) => m.step === "first_dm").map((m) => [m.kind, m.status]);
+  beforeEach(async () => { t.ig.cover = "https://cdn.test/cover"; await addAutomation(t.db, {}, COVER); });
+
+  test("a card with the cover, the button that sends the content, then the links", async () => {
+    await begin();
+    expect(t.ig.sent[0]).toMatchObject({
+      to: "person-of-c1", text: "Your code is ready", card: { image_url: "https://cdn.test/cover", subtitle: "Tap below" },
+      buttons: [{ type: "postback", title: VERSION.buttonLabel, payload: await payload() }, site],
+    });
+    await tapAndDrain();
+    expect(texts()).toEqual(["Your code is ready", VERSION.contentText]);
+  });
+
+  test("without a cover, the same words and buttons go out as a normal message", async () => {
+    t.ig.cover = undefined;
+    await begin();
+    expect(t.ig.sent[0]).toMatchObject({ text: "Your code\nis ready\nTap below", buttons: [{ type: "postback" }, site] });
+    expect(t.ig.sent[0]!.card).toBeUndefined();
+    expect(await kinds()).toEqual([["button", "sent"]]);
+  });
+
+  test("a refused card becomes a normal message, and that becomes a text", async () => {
+    t.ig.fault = (_p, text) => (text === "Your code is ready" ? { status: 400, code: 100, subcode: 2534001 } : undefined);
+    await begin();
+    expect(await kinds()).toEqual([["card", "failed"], ["button", "sent"]]);
+    expect((await run()).failedAt).toBeNull();
+
+    t.ig.fault = (path, text) => (path.endsWith("/messages") && !text.includes("Reply YES") ? { status: 400, code: 100, subcode: 2534001 } : undefined);
+    await begin("bo");
+    expect(texts().at(-1)).toBe("Your code\nis ready\nTap below\n\nReply YES and I'll send it.");
+  });
+
+  test.each([["temporary", { status: 500, code: 2 }], ["no answer", "timeout"]] as const)("after a card fails for now (%s), the next try has no picture", async (_name, fault) => {
+    t.ig.fault = (_p, text) => (text === "Your code is ready" ? fault : undefined);
+    await begin();
+    expect(t.ig.sent).toEqual([]);
+    await t.drain();
+    expect((await kinds()).at(-1)).toEqual(["button", "sent"]);
+    expect(t.ig.sent).toHaveLength(1);
+  });
+
+  test("a card that arrived without an answer isn't sent twice", async () => {
+    t.ig.fault = (_p, text) => (text === "Your code is ready" ? "sent, then timeout" : undefined);
+    await begin();
+    await t.drain();
+    expect(t.ig.sent).toHaveLength(1);
+    expect((await run()).firstDmAt).toBeInstanceOf(Date);
+    expect((await run()).failedAt).toBeNull();
+  });
+});
+
 describe("following", () => {
   test("a check that fails twice never blocks the content", async () => {
     await addAutomation(t.db);

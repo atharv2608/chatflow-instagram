@@ -16,7 +16,7 @@ afterEach(async () => { vi.unstubAllGlobals(); await t.close(); });
 
 const draft = (d: Partial<Draft> = {}): Draft => ({
   ...VERSION, name: "A", mediaId: "111", anyComment: false, keywords: ["Tools"], excluded: [], dmKeyword: false,
-  publicReplies: [], followMode: "require", links: [], ...d,
+  publicReplies: [], cover: false, coverText: "", firstLinks: [], followMode: "require", links: [], ...d,
 });
 const create = (d: Partial<Draft> = {}, live = true) => saveAutomation(t.db, { accountId: ME }, draft(d), live);
 const idOf = (saved: Awaited<ReturnType<typeof create>>) => { if (saved.errors) throw new Error(JSON.stringify(saved.errors)); return saved.id; };
@@ -45,7 +45,7 @@ test("saved default texts fill in new automations and leave existing ones alone"
   const before = await newDraft(t.db);
   expect(before).toMatchObject({ followMode: "require", publicReplies: [expect.any(String)] });
   const id = idOf(await create());
-  const mine = { publicReplies: ["Sent!", " ", "Check your DMs"], firstText: "Hi!", buttonLabel: "Send it", followMode: "ask", followText: "Follow me", followLabel: "Done" };
+  const mine = { publicReplies: ["Sent!", " ", "Check your DMs"], firstText: "Hi!", buttonLabel: "Send it", followMode: "ask", followText: "Follow me", followLabel: "Done", cover: true, coverText: "Tap below", firstLinks: [{ url: "https://example.com", label: "Site" }] };
   expect(await saveDefaults(t.db, { ...before, ...mine, contentText: "ignored", links: [{ url: "https://evil.example", label: "x" }], name: "ignored" })).toBeNull();
   const now = await newDraft(t.db);
   expect(now).toEqual({ ...before, ...mine, publicReplies: ["Sent!", "Check your DMs"] });
@@ -117,6 +117,19 @@ test("up to three link buttons are kept in order, and rows without an address ar
   expect((await saved()).links).toEqual([links[2], links[0]]);
   await saveAutomation(t.db, { id }, draft({ links: [] }), false);
   expect((await saved()).links).toEqual([]);
+});
+
+test("the first DM's cover and link buttons are saved, and the limits fit a card", async () => {
+  const [a, b] = ["a", "b"].map((x) => ({ url: `https://example.com/${x}`, label: x })) as [Draft["links"][number], Draft["links"][number]];
+  const id = idOf(await create({ cover: true, firstText: "x".repeat(80), coverText: "Tap below", firstLinks: [{ url: "", label: "left out" }, a] }));
+  expect((await getAutomation(t.db, id))!.draft).toMatchObject({ cover: true, coverText: "Tap below", firstLinks: [a], links: [] });
+  const bad = async (d: Partial<Draft>) => Object.keys((await create({ mediaId: "222", ...d })).errors ?? {});
+  expect(await bad({ cover: true, firstText: "x".repeat(81) })).toEqual(["firstText"]);
+  expect(await bad({ coverText: "x".repeat(81) })).toEqual(["coverText"]);
+  expect(await bad({ firstLinks: [a, { ...b, label: "" }] })).toEqual(["firstLinks.1.label"]);
+  expect(await bad({ firstLinks: [{ ...a, url: "javascript:alert(1)" }] })).toEqual(["firstLinks.0.url"]);
+  expect(await bad({ firstLinks: [a, b, a] })).toEqual(["firstLinks"]);
+  expect(await bad({ firstText: "x".repeat(81) })).toEqual([]); // fine without the cover
 });
 
 test("bad input is refused", async () => {

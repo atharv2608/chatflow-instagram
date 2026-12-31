@@ -16,10 +16,12 @@ export const LIMITS = {
   keyword: 50,
   buttonText: 640, // characters in a message that has a button
   label: 19, // Meta says under 20
+  card: 80, // characters in each of a picture card's two lines
   textBytes: 1000, // a message without a button
   firstBytes: 960, // leaves room for "Reply YES" if Instagram refuses the button
   replies: 5,
   reply: 300,
   url: 2000,
   links: 3, // buttons in one message
+  firstLinks: 2, // the first DM's third button is the one that sends the content
 };

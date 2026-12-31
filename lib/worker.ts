@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, min, ne, notEx
 import { alias } from "drizzle-orm/pg-core";
 import { nextCheck } from "./follows";
 import type { Db } from "./ingest";
-import { button, hashBody, linkButtons, type Meta, MetaError, safeError } from "./meta";
+import { button, card, hashBody, linkButtons, type Meta, MetaError, safeError } from "./meta";
 import { goneId } from "./privacy";
 import { automationVersions, lanes, messages, runs, settings } from "./schema";
 
@@ -139,6 +139,11 @@ async function skip(db: Db, row: Message, reason: string, now: Date) {
   return false;
 }
 
+// What to send instead when Instagram won't take a message.
+const SIMPLER: Partial<Record<NonNullable<Message["kind"]>, Message["kind"]>> = { card: "button", button: "text" };
+// Fetching the picture may be what went wrong, so a card gets one chance.
+const again = (kind: Message["kind"]) => (kind === "card" ? "button" : kind);
+
 const retry = (db: Db, row: Message, dueAt: Date, { kind = row.kind, tries = row.tries } = {}) =>
   db
     .insert(messages)
@@ -165,7 +170,7 @@ async function settleUnknown(db: Db, row: Message, reason: string, now: Date) {
   // Nothing else is resent: the person's next tap does that.
   if (!changed.length || row.step !== "first_dm") return;
   const delay = RETRY_MS[row.tries];
-  if (delay) await retry(db, row, later(now, delay), { tries: row.tries + 1 });
+  if (delay) await retry(db, row, later(now, delay), { tries: row.tries + 1, kind: again(row.kind) });
   else await failRun(db, row, "Instagram never answered", now); // their next comment starts again
 }
 
@@ -216,7 +221,7 @@ export const linksOf = (v: Pick<typeof automationVersions.$inferSelect, "linkUrl
 
 const modeOf = (mode: "require" | "ask" | "off", forceAsk: boolean) => (forceAsk && mode === "require" ? "ask" : mode);
 
-// Refusals that sending plain text instead of a button wouldn't fix.
+// Refusals that sending a simpler message wouldn't fix.
 const NOT_THE_BUTTON = /^(10|551|200)(\/|$)|\/(2534022|2534025|2534037|2534041)$/;
 
 /** Returns true if the rest of this lane's batch must stop. */
@@ -248,11 +253,12 @@ async function onFailure(db: Db, row: Message, error: MetaError, now: Date): Pro
     }
     const delay = RETRY_MS[row.tries];
     if (error.kind === "temporary" && delay) {
-      await retry(tx, row, later(now, delay), { tries: row.tries + 1 });
+      await retry(tx, row, later(now, delay), { tries: row.tries + 1, kind: again(row.kind) });
       return false;
     }
-    if (error.kind === "permanent" && row.kind === "button" && !NOT_THE_BUTTON.test(error.code)) {
-      await retry(tx, row, now, { kind: "text" });
+    const simpler = row.kind && SIMPLER[row.kind];
+    if (error.kind === "permanent" && simpler && !NOT_THE_BUTTON.test(error.code)) {
+      await retry(tx, row, now, { kind: simpler });
       return false;
     }
     if (row.step !== "first_dm" && row.step !== "answer") return false; // extras don't fail the run
@@ -340,11 +346,20 @@ async function handle(d: Deps, row: Message): Promise<boolean> {
       return false;
     }
     const to = { comment_id: run.commentId! };
+    // Without the picture, the card's two lines become one message.
+    const whole = version.cover && version.coverText ? `${version.firstText}\n${version.coverText}` : version.firstText;
     if (row.kind === "text") {
-      const text = `${version.firstText}\n\nReply YES and I'll send it.`;
+      const text = `${whole}\n\nReply YES and I'll send it.`;
       return deliver("text", text, () => meta.send(to, { text }));
     }
-    return deliver("button", version.firstText, () => meta.send(to, button(version.firstText, version.buttonLabel, run.id)));
+    // These go to the address itself: a counted link only works once the content has been sent, and would mix up the click numbers.
+    const links = version.firstLinks.map((l) => ({ title: l.label, url: l.url }));
+    const picture = version.cover && row.kind !== "button" ? await meta.coverFor(run.commentId!).catch(() => null) : null;
+    if (picture) {
+      const [title, line] = [version.firstText, version.coverText].map((s) => s.replace(/\s+/g, " ")) as [string, string];
+      return deliver("card", title, () => meta.send(to, card(picture, title, line, version.buttonLabel, run.id, links)));
+    }
+    return deliver("button", whole, () => meta.send(to, button(whole, version.buttonLabel, run.id, links)));
   }
 
   if (row.step === "public_reply") {

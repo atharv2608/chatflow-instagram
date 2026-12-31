@@ -71,13 +71,23 @@ export function parseEvents(body: any, accountId: string, now: Date): MetaEvent[
 
 export const hashBody = (text: string) => createHash("sha256").update(text.trim()).digest("base64url");
 
-export const button = (text: string, title: string, runId: string) => ({
+type Link = { title: string; url: string };
+const withLinks = (title: string, runId: string, links: Link[]) => [{ type: "postback", title, payload: `run:${runId}` }, ...links.map((l) => ({ type: "web_url", ...l }))];
+
+export const button = (text: string, title: string, runId: string, links: Link[] = []) => ({
   attachment: {
     type: "template",
-    payload: { template_type: "button", text, buttons: [{ type: "postback", title, payload: `run:${runId}` }] },
+    payload: { template_type: "button", text, buttons: withLinks(title, runId, links) },
   },
 });
-export const linkButtons = (text: string, links: { title: string; url: string }[]) => ({
+/** The same with a picture, which Instagram crops to a square. */
+export const card = (picture: string, text: string, subtitle: string, title: string, runId: string, links: Link[] = []) => ({
+  attachment: {
+    type: "template",
+    payload: { template_type: "generic", elements: [{ title: text, ...(subtitle && { subtitle }), image_url: picture, buttons: withLinks(title, runId, links) }] },
+  },
+});
+export const linkButtons = (text: string, links: Link[]) => ({
   attachment: {
     type: "template",
     payload: { template_type: "button", text, buttons: links.map((l) => ({ type: "web_url", ...l })) },
@@ -142,6 +152,9 @@ export function usage(headers: Headers) {
 
 export type Meta = ReturnType<typeof metaClient>;
 
+const COVER = "media_type,thumbnail_url,media_url";
+const coverOf = (m: any) => str(m?.thumbnail_url) || (m?.media_type === "VIDEO" ? null : str(m?.media_url) || null);
+
 export function metaClient(o: { url: string; token: string; secret: string; accountId: string }) {
   const proof = createHmac("sha256", o.secret).update(o.token).digest("hex");
 
@@ -181,7 +194,7 @@ export function metaClient(o: { url: string; token: string; secret: string; acco
     },
     /** The newest Reels and posts, up to 200. */
     async media() {
-      const fields = "id,caption,media_product_type,media_type,permalink,thumbnail_url,media_url,timestamp,comments_count";
+      const fields = `id,caption,media_product_type,permalink,timestamp,comments_count,${COVER}`;
       const items: any[] = [];
       let after = "";
       do {
@@ -196,10 +209,15 @@ export function metaClient(o: { url: string; token: string; secret: string; acco
           type: str(m.media_product_type) || str(m.media_type),
           caption: str(m.caption),
           permalink: m.permalink as string,
-          thumbnailUrl: str(m.thumbnail_url) || (m.media_type === "VIDEO" ? null : str(m.media_url) || null),
+          thumbnailUrl: coverOf(m),
           postedAt: new Date(m.timestamp),
           comments: Number(m.comments_count) || 0,
         }));
+    },
+    /** The cover of the post a comment is on. Asked for each time, because the links stop working after a few days. */
+    async coverFor(commentId: string) {
+      const { json } = await call(`/${encodeURIComponent(commentId)}`, { fields: `media{${COVER}}` });
+      return coverOf(json?.media);
     },
     /** One page of a post's comments, newest first. Instagram leaves some out, so this can't replace notifications. */
     async comments(mediaId: string, after = "") {

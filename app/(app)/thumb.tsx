@@ -7,7 +7,7 @@ import { Icon } from "../icons";
 export function Thumb({ src, className = "" }: { src: string | null | undefined; className?: string }) {
   const [broken, setBroken] = useState<string | null>(null);
   return (
-    <span className={`grid place-items-center overflow-hidden bg-raised text-muted ${className}`}>
+    <span className={`grid grid-rows-1 place-items-center overflow-hidden bg-raised text-muted ${className}`}>
       {src && broken !== src ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt="" width={180} height={320} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(src)} className="size-full object-cover" />

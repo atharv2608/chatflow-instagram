@@ -177,7 +177,7 @@ export function Editor({ target, accountId, status, initial, posts: firstPosts, 
 
           <Step n={6} title="What they get">
             <TextField {...fields} name="contentText" label="Message" max={hasLink ? LIMITS.buttonText : LIMITS.textBytes} inBytes={!hasLink} rows={6} />
-            <LinkFields {...fields} />
+            <LinkFields {...fields} name="links" />
           </Step>
         </div>
 

@@ -44,7 +44,7 @@ export async function testDb(): Promise<{ db: Db; close: () => Promise<void> }> 
   };
 }
 
-type Call = { to: string; text: string; button?: { type: string; payload?: string; url?: string }; buttons?: { title: string; url?: string }[]; at: number; attempted: string };
+type Call = { to: string; text: string; button?: { type: string; payload?: string; url?: string }; buttons?: { title: string; url?: string }[]; card?: { image_url: string; subtitle?: string }; at: number; attempted: string };
 type Fault = { status: number; code?: number; subcode?: number; headers?: Record<string, string> } | "timeout" | "sent, then timeout";
 
 /** Behaves like Instagram did in the live test: one private reply per comment, and taps carry the payload. */
@@ -57,6 +57,7 @@ export function fakeInstagram(clock: { now: Date }) {
     username: undefined as string | undefined,
     comments: {} as Record<string, object[]>, // by post, newest first
     posts: [] as object[],
+    cover: undefined as string | undefined, // of the post every comment is on
     fault: (_path: string, _text: string): Fault | undefined => undefined,
   };
   const replied = new Set<string>();
@@ -68,8 +69,9 @@ export function fakeInstagram(clock: { now: Date }) {
     if (url.host !== "graph.test") throw new Error(`Unexpected request to ${url.host}`);
     if (!/^[0-9a-f]{64}$/.test(url.searchParams.get("appsecret_proof") ?? "")) return error({ status: 400, code: 100 });
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    const template = body?.message?.attachment?.payload;
-    const text: string = template?.text ?? body?.message?.text ?? body?.message ?? "";
+    const payload = body?.message?.attachment?.payload;
+    const template = payload?.elements?.[0] ?? payload;
+    const text: string = template?.text ?? template?.title ?? body?.message?.text ?? body?.message ?? "";
     state.calls.push({ path: url.pathname, at: clock.now.getTime() });
 
     const fault = state.fault(url.pathname, text);
@@ -83,6 +85,7 @@ export function fakeInstagram(clock: { now: Date }) {
       const to = from + Number(url.searchParams.get("limit"));
       return Response.json({ data: all.slice(from, to), paging: { cursors: { after: String(to) }, ...(to < all.length && { next: "x" }) } }, { headers: state.headers });
     }
+    if (url.searchParams.get("fields")?.startsWith("media{")) return Response.json({ id, media: { media_type: "VIDEO", media_url: "https://cdn.test/video", thumbnail_url: state.cover } });
     if (!body) {
       const follows = state.follows.get(url.pathname.slice(1)) ?? false;
       return follows === "error" ? error({ status: 400, code: 230 }) : Response.json({ is_user_follow_business: follows, username: state.username }, { headers: state.headers });
@@ -92,7 +95,7 @@ export function fakeInstagram(clock: { now: Date }) {
     if (commentId) replied.add(commentId);
     const to = commentId ? `person-of-${commentId}` : (body.recipient?.id ?? `public:${url.pathname.split("/")[1]}`);
     const metaId = `mid-${state.sent.length}`;
-    state.sent.push({ to, text, button: template?.buttons[0], buttons: template?.buttons, at: clock.now.getTime(), attempted: metaId });
+    state.sent.push({ to, text, button: template?.buttons[0], buttons: template?.buttons, card: template?.image_url && { image_url: template.image_url, subtitle: template.subtitle }, at: clock.now.getTime(), attempted: metaId });
     if (fault === "sent, then timeout") throw new DOMException("x", "TimeoutError");
     return Response.json({ recipient_id: commentId ? undefined : to, message_id: metaId, id: metaId }, { headers: state.headers });
   });

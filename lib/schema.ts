@@ -109,12 +109,20 @@ export const automations = pgTable("automations", {
   updatedAt: updated(),
 }).enableRLS();
 
+/** The first DM's options. */
+const firstExtras = () => ({
+  cover: boolean("cover").notNull().default(false), // a card with the Reel's cover. first_text is then its title
+  coverText: text("cover_text").notNull().default(""), // the line under the title
+  firstLinks: json("first_links").$type<{ url: string; label: string }[]>().notNull().default([]), // link buttons after the main one
+});
+
 /** What an automation says. Never edited: a change adds a row, so conversations in progress don't change. */
 export const automationVersions = pgTable("automation_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
   automationId: uuid("automation_id").notNull().references(() => automations.id, { onDelete: "cascade" }),
   firstText: text("first_text").notNull(),
   buttonLabel: text("button_label").notNull(),
+  ...firstExtras(),
   followMode: text("follow_mode", { enum: ["require", "ask", "off"] }).notNull().default("require"),
   followText: text("follow_text").notNull(),
   followLabel: text("follow_label").notNull(),
@@ -134,6 +142,7 @@ export const defaults = pgTable(
     publicReplies: text("public_replies").array().notNull(),
     firstText: text("first_text").notNull(),
     buttonLabel: text("button_label").notNull(),
+    ...firstExtras(),
     followMode: text("follow_mode", { enum: ["require", "ask", "off"] }).notNull(),
     followText: text("follow_text").notNull(),
     followLabel: text("follow_label").notNull(),
@@ -202,7 +211,7 @@ export const messages = pgTable(
     step: text("step", { enum: ["first_dm", "answer", "follow_ask", "public_reply"] }).notNull(),
     attempt: integer("attempt").notNull().default(1),
     tries: integer("tries").notNull().default(0), // earlier attempts that got an error or no answer. Rate limits don't count
-    kind: text("kind", { enum: ["button", "text", "prompt", "content", "ask", "public"] }),
+    kind: text("kind", { enum: ["card", "button", "text", "prompt", "content", "ask", "public"] }),
     // queued > claimed > sending > sent, failed or unknown. Skipped means no call was needed.
     status: text("status", {
       enum: ["queued", "claimed", "sending", "sent", "failed", "unknown", "skipped"],
