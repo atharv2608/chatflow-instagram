@@ -1,0 +1,26 @@
+name: Bug
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Issues are public.** Leave out tokens, keys and other people's names or messages. For setup problems, look at [If something doesn't work](https://github.com/atharv2608/chatflow-instagram#if-something-doesnt-work) first."
+  - type: textarea
+    id: what
+    attributes: { label: "What happened, and what did you expect?" }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: Steps to make it happen }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version, description: "The result of `git log -1 --format=%h`" }
+    validations: { required: true }
+  - type: dropdown
+    id: where
+    attributes: { label: Where, options: [Vercel, My own computer, Somewhere else] }
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes: { label: Error message or logs, description: Check them for private details first, render: text }

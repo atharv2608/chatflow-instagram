@@ -1,13 +1,39 @@
 # ChatFlow
 
-When someone comments a keyword on your Instagram Reel, ChatFlow DMs them a button, checks that they follow you, and sends them your content. You build and track everything in a web app. It uses only Meta's official API.
+When someone comments a keyword on your Instagram Reel, ChatFlow DMs them a button, checks that they follow you, and sends them your content. You build and track everything in a web app that you host yourself. It uses only Meta's official API.
 
-Each copy serves **one owner**, with one or more Instagram accounts of their own. Everyone else who wants to use it sets up their own copy.
+![Home: people started, delivered, link clicks and new followers, with a chart per day](docs/home.png)
+
+![The automation editor, with a preview of the whole conversation](docs/editor.png)
+
+## What it does
+
+- **Automations per Reel or post**, or one for all of them, started by keywords or by any comment
+- **First DM** with a button, and optionally the Reel's cover and two link buttons
+- **Follow step:** require a follow, ask for one afterwards, or leave it out
+- **Public replies** under the comment, picked at random from your list
+- **Numbers:** started, delivered, link clicks, new followers, who unfollowed, and a list of people
+- **Catches missed comments:** Instagram doesn't report every comment, so it also looks for them itself
+- **Stays within Instagram's limits:** it queues when a Reel takes off, and stops by itself when Instagram objects
+- **Several accounts** of yours, each with its own automations and pause button
+- **Privacy:** it never stores the text of comments or DMs, and can delete a person's data
+
+Each copy serves **one owner**. It isn't a service that others can sign up to: everyone who wants to use it sets up their own copy.
+
+## Before you use it
+
+- **Follow Meta's rules.** You're responsible for what your copy sends, and Instagram can restrict an account. Requiring a follow may go against its spam policy; "Ask" is safer.
+- **Access can change.** This worked without Meta's App Review when it was built, in December 2026, although Meta's docs suggest that one may be needed.
+- ChatFlow is an independent project. It isn't affiliated with or endorsed by Meta or Instagram.
+
+## Docs
 
 | Doc | Read it for |
 |---|---|
 | [docs/meta-setup.md](docs/meta-setup.md) | Setting up the Meta app and token, with every click |
 | [docs/if-a-secret-leaks.md](docs/if-a-secret-leaks.md) | What to do, in order, if a token or password gets out |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Reporting bugs and changing the code |
+| [SECURITY.md](SECURITY.md) | Reporting a security problem privately |
 
 ## Set up your own copy
 
@@ -23,9 +49,15 @@ Vercel's free plan is for personal, non-commercial use only.
 
 ### 1. Get the code
 
-Put a copy in a **private** GitHub repository of your own. Then, in its folder:
+Create an empty **private** repository on GitHub, without a README. Then:
 
 ```bash
+git clone https://github.com/atharv2608/chatflow-instagram.git chatflow
+cd chatflow
+git remote rename origin upstream
+git remote add origin https://github.com/YOUR-NAME/YOUR-REPOSITORY.git
+git push -u origin main
+
 npm ci
 cp .env.example .env.local
 openssl rand -base64 32      # paste the result into BETTER_AUTH_SECRET
@@ -66,7 +98,7 @@ Set `OWNER_EMAIL` to the Google account you'll sign in with. Nobody else can get
 
 This is the longest step.
 
-1. Follow sections 1 to 3 of [docs/meta-setup.md](docs/meta-setup.md) to create the app and get a token. Skip the rest of that guide for now.
+1. Follow [docs/meta-setup.md](docs/meta-setup.md) to create the app and get a token.
 2. In `.env.local`, remove the `#` in front of these four and fill them in:
 
    | Name | Value |
@@ -134,6 +166,17 @@ For accounts that belong to you. They share the site, the database, the Meta app
 5. Switch to the new account, build an automation, and press **Settings > Turn Sending On**. A new account always starts paused.
 
 The privacy page then names all your accounts, so anyone can see that they have the same owner.
+
+### Update your copy
+
+```bash
+git pull upstream main
+npm ci
+npm run db:migrate     # adds new tables and columns to the database in .env.local
+git push               # Vercel deploys it
+```
+
+Run the migration before you push, because new code can need the new columns. Save a copy of your database first: Supabase's free plan doesn't keep backups for you.
 
 ### Environment variables
 

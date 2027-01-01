@@ -1,6 +1,6 @@
 # Meta setup
 
-> **Setting up ChatFlow?** Follow the [README](../README.md) and use only sections 1 to 3 here. Sections 4 to 8 are for the [old test server](old-test-server.md), which ran on your own computer through ngrok.
+> This is step 4 of the [README](../README.md#4-connect-instagram-meta). When you have the token, go back there.
 
 How to connect an Instagram account to ChatFlow from scratch. The steps match Meta's dashboard as of 30 December 2026, and labels may change.
 
@@ -28,7 +28,7 @@ How to connect an Instagram account to ChatFlow from scratch. The steps match Me
    - `instagram_manage_messages`
 
    Remove `ads_management`, `ads_read` and `instagram_content_publish` if you can. ChatFlow doesn't use them.
-5. Save `https://localhost:3000/auth/callback` as the redirect URL. It is a placeholder until OAuth is built.
+5. Save `https://localhost:3000/auth/callback` as the redirect URL. Meta asks for one, but ChatFlow doesn't use it.
 
 ## 3. Get the token
 
@@ -38,76 +38,6 @@ How to connect an Instagram account to ChatFlow from scratch. The steps match Me
 4. Back in Meta, refresh and click **Generate token**. Copy it immediately, because it is shown only once.
 
 The configuration page listed this token type as never expiring, so protect it like a password.
-
-## 4. Fill in `.env`
-
-Create `.env` in the project folder:
-
-```env
-IG_ACCESS_TOKEN=     # from step 3
-META_APP_SECRET=     # App settings > Basic > App secret
-WEBHOOK_VERIFY_TOKEN=
-```
-
-Generate the last value yourself:
-
-```bash
-openssl rand -hex 32
-```
-
-## 5. Start the server and tunnel
-
-1. Create an ngrok account and install it with `brew install ngrok`.
-2. Create an ngrok access token with only the **Tunnels: Write** scope and a short expiry.
-3. Save the token, then start both programs:
-
-```bash
-ngrok config add-authtoken YOUR_NGROK_TOKEN
-node --env-file=.env server.mjs     # terminal 1
-ngrok http 127.0.0.1:3000           # terminal 2
-```
-
-Cloudflare quick tunnels failed twice for us: the tunnel connected, but its address never worked.
-
-## 6. Connect the webhook
-
-The server and ngrok must both be running.
-
-1. Under **3. Configure webhooks**, enter:
-   - **Callback URL:** `https://YOUR-NGROK-ADDRESS/webhooks/instagram`
-   - **Verify token:** your `WEBHOOK_VERIFY_TOKEN`
-2. Click **Verify and save**. The server should print `WEBHOOK VERIFY ok`.
-3. Subscribe to `comments`, `messages` and `messaging_postbacks`. Leave the rest off, along with the client certificate option.
-4. Under **2. Generate access tokens**, turn on **Webhook Subscription** for the account. Both switches are needed.
-
-If the ngrok address changes, update the callback URL.
-
-## 7. Choose the Reel
-
-List your recent Reels and their IDs:
-
-```bash
-node --env-file=.env -e '
-const get = async (p) => (await fetch("https://graph.facebook.com/v27.0/" + p, { headers: { Authorization: "Bearer " + process.env.IG_ACCESS_TOKEN } })).json();
-(async () => {
-  const [me] = (await get("me/assigned_instagram_accounts?fields=id")).data;
-  console.table((await get(me.id + "/media?fields=id,media_product_type,permalink,timestamp&limit=10")).data);
-})()'
-```
-
-Add the ID and your keyword to `.env`:
-
-```env
-TEST_MEDIA_ID=
-TEST_KEYWORD=CFTEST
-```
-
-## 8. Test the flow
-
-1. Restart the server and check the `Will reply to …` line.
-2. From the second account, not following yours, comment the keyword on the Reel.
-3. Open the DM, checking **Message requests** too, and tap the button. It should ask you to follow.
-4. Follow, then tap **I'm following now**. The content should arrive.
 
 ## Not needed so far
 
